@@ -22,6 +22,7 @@ let mouseOffset = {
 
 let currentDrawingConnection;
 const fakeConnPoint = {
+  connections: [],
   getPos: function () {
     return {
       x: mouseX,
@@ -95,9 +96,9 @@ function draw() {
     };
 
     selectedGate.interfaces.forEach((gateInterface) => {
-      if (gateInterface.connection) {
-        gateInterface.connection.updatePosition();
-      }
+      gateInterface.connections.forEach((connection) =>
+        connection.updatePosition()
+      );
     });
   }
 
@@ -105,16 +106,24 @@ function draw() {
     currentDrawingConnection.updatePosition();
   }
 
-  if (simulationInputs) {
-    // Re-evaluate every frame so wires stay correct if the circuit is edited
-    // mid-run, including wires that don't (yet) lead to Q.
+  // A circuit with a loop can't be evaluated (it would recurse forever), so
+  // its wires are left uncoloured and the loop itself is drawn orange.
+  const loopConnections = findLoopConnections();
+  const hasLoop = loopConnections.size > 0;
+  setLoopWarning(hasLoop);
+
+  const inputs = currentInputs();
+  if (!hasLoop) {
+    // Re-evaluate every frame so wires stay live as the circuit is edited or
+    // switches are flipped, including wires that don't (yet) lead to Q.
     connections.forEach((connection) => {
-      connection.startPoint.evaluate(simulationInputs);
+      connection.startPoint.evaluate(inputs);
     });
+    circuitOutput.evaluate(inputs);
   }
 
   connections.forEach((connection) => {
-    connection.draw(!!simulationInputs);
+    connection.draw(!hasLoop, loopConnections.has(connection));
   });
 
   gates.forEach((gate) => {
@@ -122,8 +131,17 @@ function draw() {
   });
 
   inputOutputs.forEach((inputOutput) => {
-    inputOutput.draw(currentDrawingConnection ? true : false);
+    const isOn =
+      inputOutput.type == "out"
+        ? inputs[inputOutput.label]
+        : !hasLoop && inputOutput.state;
+    inputOutput.draw(currentDrawingConnection ? true : false, isOn);
   });
+
+  const overSwitch = inputOutputs.some((inputOutput) =>
+    inputOutput.isOverSwitch(mouseX, mouseY)
+  );
+  cursor(overSwitch ? HAND : ARROW);
 }
 
 function mousePressed() {
@@ -133,15 +151,21 @@ function mousePressed() {
   inputOutputs.forEach((inputOutput) => {
     if (clickedOnSomething) return;
 
+    // Clicking an input's switch flips it between 0 and 1.
+    if (inputOutput.isOverSwitch(mouseX, mouseY)) {
+      clickedOnSomething = true;
+      stopEvaluation();
+      inputOutput.value = !inputOutput.value;
+      return;
+    }
+
     if (
       Math.hypot(inputOutput.pos.x - mouseX, inputOutput.pos.y - mouseY) < 10 &&
-      !inputOutput.connection &&
       inputOutput.type == "out"
     ) {
       clickedOnSomething = true;
       currentDrawingConnection = new Connection(inputOutput, fakeConnPoint);
       connections.push(currentDrawingConnection);
-      inputOutput.connection = currentDrawingConnection;
     }
   });
 
@@ -153,14 +177,12 @@ function mousePressed() {
 
       if (
         Math.hypot(pos.x - mouseX, pos.y - mouseY) < 10 &&
-        !gateInterface.connection &&
         gateInterface.type == "out" &&
         !gate.isTemplate
       ) {
         clickedOnSomething = true;
         currentDrawingConnection = new Connection(gateInterface, fakeConnPoint);
         connections.push(currentDrawingConnection);
-        gateInterface.connection = currentDrawingConnection;
       }
     });
 
@@ -200,9 +222,9 @@ function mouseReleased() {
     if (selectedGate.pos.y > 620 - selectedGate.height) {
       selectedGate.pos.y = 600 - selectedGate.height;
       selectedGate.interfaces.forEach((gateInterface) => {
-        if (gateInterface.connection) {
-          gateInterface.connection.updatePosition();
-        }
+        gateInterface.connections.forEach((connection) =>
+          connection.updatePosition()
+        );
       });
     }
 
@@ -220,8 +242,7 @@ function mouseReleased() {
         !inputOutput.connection &&
         inputOutput.type == "in"
       ) {
-        currentDrawingConnection.endPoint = inputOutput;
-        inputOutput.connection = currentDrawingConnection;
+        currentDrawingConnection.setEndPoint(inputOutput);
         isConnected = true;
       }
     });
@@ -237,8 +258,7 @@ function mouseReleased() {
           !gateInterface.connection &&
           gateInterface.type == "in"
         ) {
-          currentDrawingConnection.endPoint = gateInterface;
-          gateInterface.connection = currentDrawingConnection;
+          currentDrawingConnection.setEndPoint(gateInterface);
           isConnected = true;
         }
       });
@@ -247,8 +267,8 @@ function mouseReleased() {
     currentDrawingConnection.updatePosition();
 
     if (!isConnected) {
+      currentDrawingConnection.detach();
       connections.splice(connections.indexOf(currentDrawingConnection), 1);
-      currentDrawingConnection.startPoint.connection = undefined;
     }
 
     currentDrawingConnection = undefined;
@@ -276,17 +296,11 @@ function keyPressed() {
         !gate.isTemplate
       ) {
         gate.interfaces.forEach((gateInterface) => {
-          if (gateInterface.connection) {
-            if (gateInterface.type == "in") {
-              gateInterface.connection.startPoint.connection = undefined;
-            } else {
-              gateInterface.connection.endPoint.connection = undefined;
-            }
-            connections.splice(
-              connections.indexOf(gateInterface.connection),
-              1
-            );
-          }
+          // Copy the list, as detach() removes from it.
+          [...gateInterface.connections].forEach((connection) => {
+            connection.detach();
+            connections.splice(connections.indexOf(connection), 1);
+          });
         });
 
         gates.splice(gates.indexOf(gate), 1);
@@ -303,8 +317,7 @@ function keyPressed() {
       const res = fmin.nelderMead(distanceFunction, [0.5]);
 
       if (res.fx < 5) {
-        connection.startPoint.connection = undefined;
-        connection.endPoint.connection = undefined;
+        connection.detach();
         connections.splice(connections.indexOf(connection), 1);
         haveDeletedElement = true;
       }
@@ -320,6 +333,51 @@ function clamp(val, min, max) {
   return val;
 }
 
+// The values of A, B and C: the Evaluate button's while it is running,
+// otherwise the switches'.
+function currentInputs() {
+  if (simulationInputs) return simulationInputs;
+  const inputs = {};
+  inputOutputs.forEach((inputOutput) => {
+    if (inputOutput.type == "out") inputs[inputOutput.label] = inputOutput.value;
+  });
+  return inputs;
+}
+
+// Finds wires that are part of a loop: a gate's output feeding back, directly
+// or through other gates, into one of its own inputs. A wire from gate X to
+// gate Y is in a loop if signals from Y can find their way back to X.
+function findLoopConnections() {
+  const reaches = (from, target, seen) => {
+    if (from === target) return true;
+    if (seen.has(from)) return false;
+    seen.add(from);
+    return from.interfaces.some(
+      (gateInterface) =>
+        gateInterface.type == "out" &&
+        gateInterface.connections.some(
+          (connection) =>
+            connection.endPoint.gate &&
+            reaches(connection.endPoint.gate, target, seen)
+        )
+    );
+  };
+
+  const loopConnections = new Set();
+  connections.forEach((connection) => {
+    const from = connection.startPoint.gate;
+    const to = connection.endPoint.gate;
+    if (from && to && reaches(to, from, new Set())) {
+      loopConnections.add(connection);
+    }
+  });
+  return loopConnections;
+}
+
+function circuitHasLoop() {
+  return findLoopConnections().size > 0;
+}
+
 function evaluate(inputValues = {}) {
   return circuitOutput.evaluate(inputValues);
 }
@@ -328,6 +386,10 @@ function evaluate(inputValues = {}) {
 // project this POSTed the result to the server; here it is reported on the page.
 function submit() {
   stopEvaluation();
+  if (circuitHasLoop()) {
+    showLoopError();
+    return;
+  }
   const task = getCurrentTask();
   let isCorrect = true;
   const rows = [];
@@ -356,6 +418,10 @@ function runEvaluation() {
   }
 
   clearResult();
+  if (circuitHasLoop()) {
+    showLoopError();
+    return;
+  }
   setEvaluating(true);
   let i = 0;
 
@@ -363,6 +429,12 @@ function runEvaluation() {
     if (i >= 1 << 3) {
       // Finished every combination: show the full result, as Submit does.
       submit();
+      return;
+    }
+    // The circuit can be edited mid-run, so check for a loop at every step.
+    if (circuitHasLoop()) {
+      stopEvaluation();
+      showLoopError();
       return;
     }
     const inputs = [!!(i & (1 << 2)), !!(i & (1 << 1)), !!(i & 1)];
@@ -387,7 +459,7 @@ function resetCircuit() {
   const before = serializeCircuit();
   gates = gates.filter((gate) => gate.isTemplate);
   connections = [];
-  inputOutputs.forEach((inputOutput) => (inputOutput.connection = undefined));
+  inputOutputs.forEach((inputOutput) => (inputOutput.connections = []));
   selectedGate = undefined;
   currentDrawingConnection = undefined;
   if (before !== serializeCircuit()) setUndoSnapshot(before);
@@ -429,7 +501,7 @@ function serializeCircuit() {
 
 function restoreCircuit(snapshot) {
   const data = JSON.parse(snapshot);
-  inputOutputs.forEach((inputOutput) => (inputOutput.connection = undefined));
+  inputOutputs.forEach((inputOutput) => (inputOutput.connections = []));
   gates = data.gates.map(
     (g) =>
       new Gate(g.type, g.pos, g.width, g.height, gateImages[g.type], g.isTemplate)

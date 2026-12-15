@@ -78,6 +78,23 @@ function setEvaluating(isEvaluating) {
   }
 }
 
+// Shown while the circuit contains a loop. Called every frame, so it only
+// touches the page when the state changes.
+let loopWarningShown = false;
+function setLoopWarning(hasLoop) {
+  if (hasLoop === loopWarningShown) return;
+  loopWarningShown = hasLoop;
+  document.getElementById("loop-warning").hidden = !hasLoop;
+}
+
+function showLoopError() {
+  const result = document.getElementById("result");
+  result.className = "result incorrect";
+  result.textContent =
+    "Can't check this circuit: it contains a loop (the orange wires). " +
+    "Remove a wire from the loop and try again.";
+}
+
 function setUndoAvailable(isAvailable) {
   document.getElementById("undo").disabled = !isAvailable;
 }

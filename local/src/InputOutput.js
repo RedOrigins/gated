@@ -5,6 +5,19 @@ class InputOutput extends ConnectionPoint {
     super(type);
     this.pos = pos;
     this.label = label;
+    // For A/B/C: the value set by clicking the switch next to the label.
+    this.value = false;
+  }
+
+  // The clickable switch box drawn to the left of an input (A/B/C).
+  getSwitchBounds() {
+    return { x: this.pos.x - 68, y: this.pos.y - 22, w: 46, h: 44 };
+  }
+
+  isOverSwitch(x, y) {
+    if (this.type != "out") return false;
+    const b = this.getSwitchBounds();
+    return x > b.x && x < b.x + b.w && y > b.y && y < b.y + b.h;
   }
 
   evaluate(inputValues) {
@@ -29,15 +42,29 @@ class InputOutput extends ConnectionPoint {
     return this.pos;
   }
 
-  draw(isDrawingConnection = false) {
+  // isOn: for A/B/C, the input value being shown; for Q, the circuit output.
+  draw(isDrawingConnection = false, isOn = false) {
     super.draw(isDrawingConnection);
 
     push();
     textSize(32);
-    fill(30);
     if (this.type == "out") {
-      text(this.label, this.pos.x - 45, this.pos.y + 10);
+      // Switch: red with a white label when 1, light grey when 0.
+      const b = this.getSwitchBounds();
+      stroke(0);
+      strokeWeight(this.isOverSwitch(mouseX, mouseY) ? 3 : 1);
+      fill(isOn ? color(220, 40, 40) : 245);
+      rect(b.x, b.y, b.w, b.h, 6);
+
+      noStroke();
+      textAlign(CENTER, CENTER);
+      fill(isOn ? 255 : 30);
+      text(this.label, b.x + b.w / 2, b.y + b.h / 2 + 2);
+      textSize(14);
+      fill(30);
+      text(isOn ? "1" : "0", b.x + b.w / 2, b.y + b.h + 12);
     } else {
+      fill(isOn ? color(220, 40, 40) : 30);
       text(this.label, this.pos.x + 15, this.pos.y + 10);
     }
     pop();

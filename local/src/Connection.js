@@ -3,10 +3,28 @@ class Connection {
     this.startPoint = startPoint;
     this.endPoint = endPoint;
 
-    startPoint.connection = this;
-    endPoint.connection = this;
+    startPoint.connections.push(this);
+    endPoint.connections.push(this);
 
     this.updatePosition();
+  }
+
+  // Moves the far end of the wire, e.g. from the mouse to the point it was
+  // dropped on.
+  setEndPoint(point) {
+    const i = this.endPoint.connections.indexOf(this);
+    if (i >= 0) this.endPoint.connections.splice(i, 1);
+    this.endPoint = point;
+    point.connections.push(this);
+    this.updatePosition();
+  }
+
+  // Unhooks the wire from both of its ends (before it is deleted).
+  detach() {
+    [this.startPoint, this.endPoint].forEach((point) => {
+      const i = point.connections.indexOf(this);
+      if (i >= 0) point.connections.splice(i, 1);
+    });
   }
 
   updatePosition(curveFactor = 0.2) {
@@ -52,11 +70,16 @@ class Connection {
     };
   }
 
-  // When showState is true the wire is drawn red if it is carrying a 1.
-  draw(showState = false) {
+  // Wires that are part of a loop are drawn orange. Otherwise, when showState
+  // is true, a wire carrying a 1 is drawn red.
+  draw(showState = false, isInLoop = false) {
     push();
     strokeWeight(5);
-    stroke(showState && this.startPoint.state ? "red" : "black");
+    if (isInLoop) {
+      stroke("orange");
+    } else {
+      stroke(showState && this.startPoint.state ? "red" : "black");
+    }
     noFill();
     bezier(
       this.a1.x,
