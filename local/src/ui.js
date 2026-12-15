@@ -1,0 +1,76 @@
+// Page UI around the canvas: task picker, desired-outcome table and results.
+// Replaces the server-rendered parts of the original views/circuitEditor.ejs.
+let currentTaskIndex = 0;
+
+function getCurrentTask() {
+  return TASKS[currentTaskIndex];
+}
+
+function bit(v) {
+  return v ? "1" : "0";
+}
+
+function renderTask() {
+  const task = getCurrentTask();
+  document.getElementById("task-name").textContent = task.name;
+
+  const tbody = document.getElementById("truth-table-body");
+  tbody.innerHTML = "";
+  for (let i = 0; i < 1 << 3; i++) {
+    const inputs = [!!(i & (1 << 2)), !!(i & (1 << 1)), !!(i & 1)];
+    const Q = task.data[inputs[0]][inputs[1]][inputs[2]];
+    const tr = document.createElement("tr");
+    tr.dataset.row = i;
+    for (const v of [...inputs, Q]) {
+      const td = document.createElement("td");
+      td.textContent = bit(v);
+      tr.appendChild(td);
+    }
+    const yours = document.createElement("td");
+    yours.className = "yours";
+    tr.appendChild(yours);
+    tbody.appendChild(tr);
+  }
+  clearResult();
+}
+
+function clearResult() {
+  document.getElementById("result").className = "result";
+  document.getElementById("result").textContent = "";
+  document.querySelectorAll("#truth-table-body tr").forEach((tr) => {
+    tr.classList.remove("ok", "bad");
+    tr.querySelector(".yours").textContent = "";
+  });
+}
+
+function showResult(isCorrect, rows) {
+  const result = document.getElementById("result");
+  result.className = "result " + (isCorrect ? "correct" : "incorrect");
+  result.textContent = isCorrect
+    ? "Correct! Your circuit matches the truth table."
+    : "Not quite. Rows highlighted in red don't match.";
+
+  const trs = document.querySelectorAll("#truth-table-body tr");
+  rows.forEach((row, i) => {
+    trs[i].querySelector(".yours").textContent = bit(row.Q);
+    trs[i].classList.toggle("ok", row.Q == row.dQ);
+    trs[i].classList.toggle("bad", row.Q != row.dQ);
+  });
+}
+
+window.addEventListener("DOMContentLoaded", () => {
+  const select = document.getElementById("task-select");
+  TASKS.forEach((task, i) => {
+    const opt = document.createElement("option");
+    opt.value = i;
+    opt.textContent = task.name;
+    select.appendChild(opt);
+  });
+  select.addEventListener("change", () => {
+    currentTaskIndex = Number(select.value);
+    renderTask();
+  });
+  document.getElementById("submit").addEventListener("click", submit);
+  document.getElementById("reset").addEventListener("click", resetCircuit);
+  renderTask();
+});
