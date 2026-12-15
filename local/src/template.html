@@ -27,6 +27,7 @@
       th.yours, td.yours { color: #6c757d; }
       tr.ok td { background: #d4edda; }
       tr.bad td { background: #f8d7da; }
+      tr.current td { background: #fff3cd; font-weight: 600; }
       button {
         display: block; width: 100%; padding: 8px 12px; margin-bottom: 8px;
         font-size: 1rem; border-radius: 4px; cursor: pointer;
@@ -35,9 +36,16 @@
       button:hover { background: #0069d9; }
       button.secondary { background: #fff; color: #007bff; }
       button.secondary:hover { background: #e9f2ff; }
+      button:disabled, button:disabled:hover {
+        cursor: default; opacity: 0.5; background: #fff;
+      }
       .result { margin-top: 8px; padding: 0; border-radius: 4px; }
       .result.correct { padding: 10px; background: #d4edda; color: #155724; }
       .result.incorrect { padding: 10px; background: #f8d7da; color: #721c24; }
+      .loop-warning {
+        margin-bottom: 12px; padding: 10px; border-radius: 4px;
+        background: #fff3cd; color: #856404; border: 1px solid #ffe08a;
+      }
       .help { margin-top: 16px; font-size: 0.85rem; color: #555; line-height: 1.5; }
       .help ul { padding-left: 18px; margin: 4px 0; }
       #sketch-holder canvas { display: block; }
@@ -65,7 +73,13 @@
           <tbody id="truth-table-body"></tbody>
         </table>
 
+        <div id="loop-warning" class="loop-warning" hidden>
+          Your circuit has a loop (shown in orange), so it can't be evaluated.
+          Remove one of the orange wires to fix it.
+        </div>
         <button type="button" id="submit">Submit</button>
+        <button type="button" id="evaluate" class="secondary">Evaluate</button>
+        <button type="button" id="undo" class="secondary" disabled title="Undo the last change (Ctrl+Z)">Undo</button>
         <button type="button" id="reset" class="secondary">Clear circuit</button>
         <div id="result" class="result"></div>
 
@@ -73,8 +87,11 @@
           <strong>How to use</strong>
           <ul>
             <li>Drag a gate from the tray at the bottom onto the board.</li>
-            <li>Drag from an output (right-hand circle) to an input to connect them.</li>
+            <li>Drag from an output (right-hand circle) to an input to connect them. An output can feed several inputs.</li>
+            <li>Click the A, B and C switches to set the inputs; wires carrying a 1 are red.</li>
+            <li>Evaluate steps through every input combination for you.</li>
             <li>Hover over a gate or wire and press Delete or Backspace to remove it.</li>
+            <li>Undo (or Ctrl+Z) reverses your last change.</li>
           </ul>
         </div>
       </div>

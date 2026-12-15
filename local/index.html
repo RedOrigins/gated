@@ -27,6 +27,7 @@
       th.yours, td.yours { color: #6c757d; }
       tr.ok td { background: #d4edda; }
       tr.bad td { background: #f8d7da; }
+      tr.current td { background: #fff3cd; font-weight: 600; }
       button {
         display: block; width: 100%; padding: 8px 12px; margin-bottom: 8px;
         font-size: 1rem; border-radius: 4px; cursor: pointer;
@@ -35,9 +36,16 @@
       button:hover { background: #0069d9; }
       button.secondary { background: #fff; color: #007bff; }
       button.secondary:hover { background: #e9f2ff; }
+      button:disabled, button:disabled:hover {
+        cursor: default; opacity: 0.5; background: #fff;
+      }
       .result { margin-top: 8px; padding: 0; border-radius: 4px; }
       .result.correct { padding: 10px; background: #d4edda; color: #155724; }
       .result.incorrect { padding: 10px; background: #f8d7da; color: #721c24; }
+      .loop-warning {
+        margin-bottom: 12px; padding: 10px; border-radius: 4px;
+        background: #fff3cd; color: #856404; border: 1px solid #ffe08a;
+      }
       .help { margin-top: 16px; font-size: 0.85rem; color: #555; line-height: 1.5; }
       .help ul { padding-left: 18px; margin: 4px 0; }
       #sketch-holder canvas { display: block; }
@@ -348,7 +356,13 @@
           <tbody id="truth-table-body"></tbody>
         </table>
 
+        <div id="loop-warning" class="loop-warning" hidden>
+          Your circuit has a loop (shown in orange), so it can't be evaluated.
+          Remove one of the orange wires to fix it.
+        </div>
         <button type="button" id="submit">Submit</button>
+        <button type="button" id="evaluate" class="secondary">Evaluate</button>
+        <button type="button" id="undo" class="secondary" disabled title="Undo the last change (Ctrl+Z)">Undo</button>
         <button type="button" id="reset" class="secondary">Clear circuit</button>
         <div id="result" class="result"></div>
 
@@ -356,8 +370,11 @@
           <strong>How to use</strong>
           <ul>
             <li>Drag a gate from the tray at the bottom onto the board.</li>
-            <li>Drag from an output (right-hand circle) to an input to connect them.</li>
+            <li>Drag from an output (right-hand circle) to an input to connect them. An output can feed several inputs.</li>
+            <li>Click the A, B and C switches to set the inputs; wires carrying a 1 are red.</li>
+            <li>Evaluate steps through every input combination for you.</li>
             <li>Hover over a gate or wire and press Delete or Backspace to remove it.</li>
+            <li>Undo (or Ctrl+Z) reverses your last change.</li>
           </ul>
         </div>
       </div>
@@ -372,10 +389,16 @@ class ConnectionPoint {
   constructor(type) {
     // "in" or "out"
     this.type = type;
-    // Reference to Connection
-    this.connection = undefined;
+    // Wires attached to this point. An "in" point takes at most one wire; an
+    // "out" point can feed any number of wires.
+    this.connections = [];
 
     this.state = false;
+  }
+
+  // The wire feeding an "in" point (for an "out" point, its first wire).
+  get connection() {
+    return this.connections[0];
   }
 
   // Abstract, must be implemented by derived classes
@@ -398,15 +421,16 @@ class ConnectionPoint {
       stroke(0);
     }
 
-    if (this.connection) {
-      fill(140);
-    } else if (
+    const isHovered =
       Math.hypot(mouseX - pos.x, mouseY - pos.y) < 10 &&
       !isTemplate &&
       ((this.type == "out" && !isDrawingConnection) ||
-        (this.type == "in" && isDrawingConnection))
-    ) {
+        (this.type == "in" && isDrawingConnection && !this.connection));
+
+    if (isHovered) {
       fill(180);
+    } else if (this.connections.length) {
+      fill(140);
     } else {
       fill(220);
     }
@@ -455,6 +479,19 @@ class InputOutput extends ConnectionPoint {
     super(type);
     this.pos = pos;
     this.label = label;
+    // For A/B/C: the value set by clicking the switch next to the label.
+    this.value = false;
+  }
+
+  // The clickable switch box drawn to the left of an input (A/B/C).
+  getSwitchBounds() {
+    return { x: this.pos.x - 68, y: this.pos.y - 22, w: 46, h: 44 };
+  }
+
+  isOverSwitch(x, y) {
+    if (this.type != "out") return false;
+    const b = this.getSwitchBounds();
+    return x > b.x && x < b.x + b.w && y > b.y && y < b.y + b.h;
   }
 
   evaluate(inputValues) {
@@ -479,15 +516,29 @@ class InputOutput extends ConnectionPoint {
     return this.pos;
   }
 
-  draw(isDrawingConnection = false) {
+  // isOn: for A/B/C, the input value being shown; for Q, the circuit output.
+  draw(isDrawingConnection = false, isOn = false) {
     super.draw(isDrawingConnection);
 
     push();
     textSize(32);
-    fill(30);
     if (this.type == "out") {
-      text(this.label, this.pos.x - 45, this.pos.y + 10);
+      // Switch: red with a white label when 1, light grey when 0.
+      const b = this.getSwitchBounds();
+      stroke(0);
+      strokeWeight(this.isOverSwitch(mouseX, mouseY) ? 3 : 1);
+      fill(isOn ? color(220, 40, 40) : 245);
+      rect(b.x, b.y, b.w, b.h, 6);
+
+      noStroke();
+      textAlign(CENTER, CENTER);
+      fill(isOn ? 255 : 30);
+      text(this.label, b.x + b.w / 2, b.y + b.h / 2 + 2);
+      textSize(14);
+      fill(30);
+      text(isOn ? "1" : "0", b.x + b.w / 2, b.y + b.h + 12);
     } else {
+      fill(isOn ? color(220, 40, 40) : 30);
       text(this.label, this.pos.x + 15, this.pos.y + 10);
     }
     pop();
@@ -583,10 +634,28 @@ class Connection {
     this.startPoint = startPoint;
     this.endPoint = endPoint;
 
-    startPoint.connection = this;
-    endPoint.connection = this;
+    startPoint.connections.push(this);
+    endPoint.connections.push(this);
 
     this.updatePosition();
+  }
+
+  // Moves the far end of the wire, e.g. from the mouse to the point it was
+  // dropped on.
+  setEndPoint(point) {
+    const i = this.endPoint.connections.indexOf(this);
+    if (i >= 0) this.endPoint.connections.splice(i, 1);
+    this.endPoint = point;
+    point.connections.push(this);
+    this.updatePosition();
+  }
+
+  // Unhooks the wire from both of its ends (before it is deleted).
+  detach() {
+    [this.startPoint, this.endPoint].forEach((point) => {
+      const i = point.connections.indexOf(this);
+      if (i >= 0) point.connections.splice(i, 1);
+    });
   }
 
   updatePosition(curveFactor = 0.2) {
@@ -632,10 +701,16 @@ class Connection {
     };
   }
 
-  draw() {
+  // Wires that are part of a loop are drawn orange. Otherwise, when showState
+  // is true, a wire carrying a 1 is drawn red.
+  draw(showState = false, isInLoop = false) {
     push();
     strokeWeight(5);
-    stroke("black");
+    if (isInLoop) {
+      stroke("orange");
+    } else {
+      stroke(showState && this.startPoint.state ? "red" : "black");
+    }
     noFill();
     bezier(
       this.a1.x,
@@ -652,13 +727,16 @@ class Connection {
 }
 
 // ---- tasks.js ----
-// Tasks from the original project's db/addTasks.js. Each truth table is built
+// The first three tasks are from the original project's db/addTasks.js. Each truth table is built
 // from its expression, in the nested-object format the editor expects:
 // data[A][B][C] -> Q.
 const TASKS = [
   { name: "A and (B or C)", fn: (A, B, C) => A && (B || C) },
   { name: "A or (B and not C)", fn: (A, B, C) => A || (B && !C) },
   { name: "(not A) and B and C", fn: (A, B, C) => !A && B && C },
+  { name: "A xor B xor C", fn: (A, B, C) => A !== B !== C },
+  { name: "(A and B) or (not A and C)", fn: (A, B, C) => (A && B) || (!A && C) },
+  { name: "(A and B) or (B and C) or (A and C)", fn: (A, B, C) => (A && B) || (B && C) || (A && C) },
 ].map(({ name, fn }) => {
   const data = {};
   for (const A of [false, true]) {
@@ -712,7 +790,7 @@ function clearResult() {
   document.getElementById("result").className = "result";
   document.getElementById("result").textContent = "";
   document.querySelectorAll("#truth-table-body tr").forEach((tr) => {
-    tr.classList.remove("ok", "bad");
+    tr.classList.remove("ok", "bad", "current");
     tr.querySelector(".yours").textContent = "";
   });
 }
@@ -732,6 +810,55 @@ function showResult(isCorrect, rows) {
   });
 }
 
+// Highlights the truth-table row the Evaluate button is currently showing and
+// fills in the circuit's output for it.
+function showEvaluationStep(rowIndex, Q) {
+  document.querySelectorAll("#truth-table-body tr").forEach((tr, i) => {
+    tr.classList.toggle("current", i === rowIndex);
+    if (i === rowIndex) tr.querySelector(".yours").textContent = bit(Q);
+  });
+}
+
+function setEvaluating(isEvaluating) {
+  document.getElementById("evaluate").textContent = isEvaluating
+    ? "Stop"
+    : "Evaluate";
+  if (!isEvaluating) {
+    document
+      .querySelectorAll("#truth-table-body tr")
+      .forEach((tr) => tr.classList.remove("current"));
+  }
+}
+
+// Shown while the circuit contains a loop. Called every frame, so it only
+// touches the page when the state changes.
+let loopWarningShown = false;
+function setLoopWarning(hasLoop) {
+  if (hasLoop === loopWarningShown) return;
+  loopWarningShown = hasLoop;
+  document.getElementById("loop-warning").hidden = !hasLoop;
+}
+
+function showLoopError() {
+  const result = document.getElementById("result");
+  result.className = "result incorrect";
+  result.textContent =
+    "Can't check this circuit: it contains a loop (the orange wires). " +
+    "Remove a wire from the loop and try again.";
+}
+
+function setUndoAvailable(isAvailable) {
+  document.getElementById("undo").disabled = !isAvailable;
+}
+
+// Ctrl+Z (Cmd+Z on a Mac) undoes the last change.
+document.addEventListener("keydown", (e) => {
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "z") {
+    e.preventDefault();
+    undo();
+  }
+});
+
 window.addEventListener("DOMContentLoaded", () => {
   const select = document.getElementById("task-select");
   TASKS.forEach((task, i) => {
@@ -741,10 +868,13 @@ window.addEventListener("DOMContentLoaded", () => {
     select.appendChild(opt);
   });
   select.addEventListener("change", () => {
+    stopEvaluation();
     currentTaskIndex = Number(select.value);
     renderTask();
   });
   document.getElementById("submit").addEventListener("click", submit);
+  document.getElementById("evaluate").addEventListener("click", runEvaluation);
+  document.getElementById("undo").addEventListener("click", undo);
   document.getElementById("reset").addEventListener("click", resetCircuit);
   renderTask();
 });
@@ -770,6 +900,7 @@ let mouseOffset = {
 
 let currentDrawingConnection;
 const fakeConnPoint = {
+  connections: [],
   getPos: function () {
     return {
       x: mouseX,
@@ -779,6 +910,17 @@ const fakeConnPoint = {
 };
 
 let circuitOutput;
+
+// Inputs being shown by the Evaluate button ({ A, B, C }), or undefined.
+let simulationInputs;
+let simulationTimer;
+const simulationStepMs = 1000;
+
+// Single-level undo: a snapshot of the circuit from before the last change.
+let undoSnapshot;
+// Snapshot taken on mouse press, kept as the undo point only if the drag
+// actually changed something.
+let pendingSnapshot;
 
 function setup() {
   canvas = createCanvas(1200, 800);
@@ -832,9 +974,9 @@ function draw() {
     };
 
     selectedGate.interfaces.forEach((gateInterface) => {
-      if (gateInterface.connection) {
-        gateInterface.connection.updatePosition();
-      }
+      gateInterface.connections.forEach((connection) =>
+        connection.updatePosition()
+      );
     });
   }
 
@@ -842,8 +984,24 @@ function draw() {
     currentDrawingConnection.updatePosition();
   }
 
+  // A circuit with a loop can't be evaluated (it would recurse forever), so
+  // its wires are left uncoloured and the loop itself is drawn orange.
+  const loopConnections = findLoopConnections();
+  const hasLoop = loopConnections.size > 0;
+  setLoopWarning(hasLoop);
+
+  const inputs = currentInputs();
+  if (!hasLoop) {
+    // Re-evaluate every frame so wires stay live as the circuit is edited or
+    // switches are flipped, including wires that don't (yet) lead to Q.
+    connections.forEach((connection) => {
+      connection.startPoint.evaluate(inputs);
+    });
+    circuitOutput.evaluate(inputs);
+  }
+
   connections.forEach((connection) => {
-    connection.draw();
+    connection.draw(!hasLoop, loopConnections.has(connection));
   });
 
   gates.forEach((gate) => {
@@ -851,25 +1009,41 @@ function draw() {
   });
 
   inputOutputs.forEach((inputOutput) => {
-    inputOutput.draw(currentDrawingConnection ? true : false);
+    const isOn =
+      inputOutput.type == "out"
+        ? inputs[inputOutput.label]
+        : !hasLoop && inputOutput.state;
+    inputOutput.draw(currentDrawingConnection ? true : false, isOn);
   });
+
+  const overSwitch = inputOutputs.some((inputOutput) =>
+    inputOutput.isOverSwitch(mouseX, mouseY)
+  );
+  cursor(overSwitch ? HAND : ARROW);
 }
 
 function mousePressed() {
+  pendingSnapshot = serializeCircuit();
   let clickedOnSomething = false;
 
   inputOutputs.forEach((inputOutput) => {
     if (clickedOnSomething) return;
 
+    // Clicking an input's switch flips it between 0 and 1.
+    if (inputOutput.isOverSwitch(mouseX, mouseY)) {
+      clickedOnSomething = true;
+      stopEvaluation();
+      inputOutput.value = !inputOutput.value;
+      return;
+    }
+
     if (
       Math.hypot(inputOutput.pos.x - mouseX, inputOutput.pos.y - mouseY) < 10 &&
-      !inputOutput.connection &&
       inputOutput.type == "out"
     ) {
       clickedOnSomething = true;
       currentDrawingConnection = new Connection(inputOutput, fakeConnPoint);
       connections.push(currentDrawingConnection);
-      inputOutput.connection = currentDrawingConnection;
     }
   });
 
@@ -881,14 +1055,12 @@ function mousePressed() {
 
       if (
         Math.hypot(pos.x - mouseX, pos.y - mouseY) < 10 &&
-        !gateInterface.connection &&
         gateInterface.type == "out" &&
         !gate.isTemplate
       ) {
         clickedOnSomething = true;
         currentDrawingConnection = new Connection(gateInterface, fakeConnPoint);
         connections.push(currentDrawingConnection);
-        gateInterface.connection = currentDrawingConnection;
       }
     });
 
@@ -928,9 +1100,9 @@ function mouseReleased() {
     if (selectedGate.pos.y > 620 - selectedGate.height) {
       selectedGate.pos.y = 600 - selectedGate.height;
       selectedGate.interfaces.forEach((gateInterface) => {
-        if (gateInterface.connection) {
-          gateInterface.connection.updatePosition();
-        }
+        gateInterface.connections.forEach((connection) =>
+          connection.updatePosition()
+        );
       });
     }
 
@@ -948,8 +1120,7 @@ function mouseReleased() {
         !inputOutput.connection &&
         inputOutput.type == "in"
       ) {
-        currentDrawingConnection.endPoint = inputOutput;
-        inputOutput.connection = currentDrawingConnection;
+        currentDrawingConnection.setEndPoint(inputOutput);
         isConnected = true;
       }
     });
@@ -965,8 +1136,7 @@ function mouseReleased() {
           !gateInterface.connection &&
           gateInterface.type == "in"
         ) {
-          currentDrawingConnection.endPoint = gateInterface;
-          gateInterface.connection = currentDrawingConnection;
+          currentDrawingConnection.setEndPoint(gateInterface);
           isConnected = true;
         }
       });
@@ -975,16 +1145,22 @@ function mouseReleased() {
     currentDrawingConnection.updatePosition();
 
     if (!isConnected) {
+      currentDrawingConnection.detach();
       connections.splice(connections.indexOf(currentDrawingConnection), 1);
-      currentDrawingConnection.startPoint.connection = undefined;
     }
 
     currentDrawingConnection = undefined;
   }
+
+  if (pendingSnapshot !== undefined && pendingSnapshot !== serializeCircuit()) {
+    setUndoSnapshot(pendingSnapshot);
+  }
+  pendingSnapshot = undefined;
 }
 
 function keyPressed() {
   if (keyCode === DELETE || keyCode === BACKSPACE) {
+    const before = serializeCircuit();
     let haveDeletedElement = false;
 
     gates.forEach((gate) => {
@@ -998,17 +1174,11 @@ function keyPressed() {
         !gate.isTemplate
       ) {
         gate.interfaces.forEach((gateInterface) => {
-          if (gateInterface.connection) {
-            if (gateInterface.type == "in") {
-              gateInterface.connection.startPoint.connection = undefined;
-            } else {
-              gateInterface.connection.endPoint.connection = undefined;
-            }
-            connections.splice(
-              connections.indexOf(gateInterface.connection),
-              1
-            );
-          }
+          // Copy the list, as detach() removes from it.
+          [...gateInterface.connections].forEach((connection) => {
+            connection.detach();
+            connections.splice(connections.indexOf(connection), 1);
+          });
         });
 
         gates.splice(gates.indexOf(gate), 1);
@@ -1025,12 +1195,13 @@ function keyPressed() {
       const res = fmin.nelderMead(distanceFunction, [0.5]);
 
       if (res.fx < 5) {
-        connection.startPoint.connection = undefined;
-        connection.endPoint.connection = undefined;
+        connection.detach();
         connections.splice(connections.indexOf(connection), 1);
         haveDeletedElement = true;
       }
     });
+
+    if (haveDeletedElement) setUndoSnapshot(before);
   }
 }
 
@@ -1040,6 +1211,51 @@ function clamp(val, min, max) {
   return val;
 }
 
+// The values of A, B and C: the Evaluate button's while it is running,
+// otherwise the switches'.
+function currentInputs() {
+  if (simulationInputs) return simulationInputs;
+  const inputs = {};
+  inputOutputs.forEach((inputOutput) => {
+    if (inputOutput.type == "out") inputs[inputOutput.label] = inputOutput.value;
+  });
+  return inputs;
+}
+
+// Finds wires that are part of a loop: a gate's output feeding back, directly
+// or through other gates, into one of its own inputs. A wire from gate X to
+// gate Y is in a loop if signals from Y can find their way back to X.
+function findLoopConnections() {
+  const reaches = (from, target, seen) => {
+    if (from === target) return true;
+    if (seen.has(from)) return false;
+    seen.add(from);
+    return from.interfaces.some(
+      (gateInterface) =>
+        gateInterface.type == "out" &&
+        gateInterface.connections.some(
+          (connection) =>
+            connection.endPoint.gate &&
+            reaches(connection.endPoint.gate, target, seen)
+        )
+    );
+  };
+
+  const loopConnections = new Set();
+  connections.forEach((connection) => {
+    const from = connection.startPoint.gate;
+    const to = connection.endPoint.gate;
+    if (from && to && reaches(to, from, new Set())) {
+      loopConnections.add(connection);
+    }
+  });
+  return loopConnections;
+}
+
+function circuitHasLoop() {
+  return findLoopConnections().size > 0;
+}
+
 function evaluate(inputValues = {}) {
   return circuitOutput.evaluate(inputValues);
 }
@@ -1047,6 +1263,11 @@ function evaluate(inputValues = {}) {
 // Checks the circuit against the selected task's truth table. In the original
 // project this POSTed the result to the server; here it is reported on the page.
 function submit() {
+  stopEvaluation();
+  if (circuitHasLoop()) {
+    showLoopError();
+    return;
+  }
   const task = getCurrentTask();
   let isCorrect = true;
   const rows = [];
@@ -1064,13 +1285,127 @@ function submit() {
   showResult(isCorrect, rows);
 }
 
+// Steps through each input combination in turn, colouring wires carrying a 1
+// red and showing the circuit's output in the truth table. When it finishes it
+// shows the full result, as Submit does. Pressing the button again while it is
+// running stops it without a result.
+function runEvaluation() {
+  if (simulationTimer !== undefined) {
+    stopEvaluation();
+    return;
+  }
+
+  clearResult();
+  if (circuitHasLoop()) {
+    showLoopError();
+    return;
+  }
+  setEvaluating(true);
+  let i = 0;
+
+  const step = () => {
+    if (i >= 1 << 3) {
+      // Finished every combination: show the full result, as Submit does.
+      submit();
+      return;
+    }
+    // The circuit can be edited mid-run, so check for a loop at every step.
+    if (circuitHasLoop()) {
+      stopEvaluation();
+      showLoopError();
+      return;
+    }
+    const inputs = [!!(i & (1 << 2)), !!(i & (1 << 1)), !!(i & 1)];
+    simulationInputs = { A: inputs[0], B: inputs[1], C: inputs[2] };
+    showEvaluationStep(i, evaluate(simulationInputs));
+    i++;
+    simulationTimer = setTimeout(step, simulationStepMs);
+  };
+  step();
+}
+
+function stopEvaluation() {
+  clearTimeout(simulationTimer);
+  simulationTimer = undefined;
+  simulationInputs = undefined;
+  setEvaluating(false);
+}
+
 // Removes all placed gates and wires (keeps the template tray and A/B/C/Q).
 function resetCircuit() {
+  stopEvaluation();
+  const before = serializeCircuit();
   gates = gates.filter((gate) => gate.isTemplate);
   connections = [];
-  inputOutputs.forEach((inputOutput) => (inputOutput.connection = undefined));
+  inputOutputs.forEach((inputOutput) => (inputOutput.connections = []));
   selectedGate = undefined;
   currentDrawingConnection = undefined;
+  if (before !== serializeCircuit()) setUndoSnapshot(before);
+  clearResult();
+}
+
+// Describes a connection end as indices, so the circuit can be saved as JSON.
+function pointRef(point) {
+  if (point instanceof InputOutput) {
+    return { io: inputOutputs.indexOf(point) };
+  }
+  return {
+    gate: gates.indexOf(point.gate),
+    iface: point.gate.interfaces.indexOf(point),
+  };
+}
+
+function resolvePointRef(ref) {
+  if (ref.io !== undefined) return inputOutputs[ref.io];
+  return gates[ref.gate].interfaces[ref.iface];
+}
+
+// Saves the placed gates and wires (not the template tray) as a JSON string.
+function serializeCircuit() {
+  return JSON.stringify({
+    gates: gates.map((gate) => ({
+      type: gate.type,
+      pos: { x: gate.pos.x, y: gate.pos.y },
+      width: gate.width,
+      height: gate.height,
+      isTemplate: gate.isTemplate,
+    })),
+    connections: connections.map((connection) => ({
+      start: pointRef(connection.startPoint),
+      end: pointRef(connection.endPoint),
+    })),
+  });
+}
+
+function restoreCircuit(snapshot) {
+  const data = JSON.parse(snapshot);
+  inputOutputs.forEach((inputOutput) => (inputOutput.connections = []));
+  gates = data.gates.map(
+    (g) =>
+      new Gate(g.type, g.pos, g.width, g.height, gateImages[g.type], g.isTemplate)
+  );
+  connections = [];
+  data.connections.forEach((c) => {
+    connections.push(
+      new Connection(resolvePointRef(c.start), resolvePointRef(c.end))
+    );
+  });
+}
+
+function setUndoSnapshot(snapshot) {
+  undoSnapshot = snapshot;
+  setUndoAvailable(true);
+}
+
+// Puts the circuit back to how it was before the last change. Only one level.
+function undo() {
+  // Ignore mid-drag, when the circuit is half-way through a change.
+  if (undoSnapshot === undefined || selectedGate || currentDrawingConnection) {
+    return;
+  }
+  restoreCircuit(undoSnapshot);
+  undoSnapshot = undefined;
+  setUndoAvailable(false);
   clearResult();
 }
 
@@ -1081,6 +1416,9 @@ window.mouseReleased = mouseReleased;
 window.keyPressed = keyPressed;
 window.submit = submit;
 window.resetCircuit = resetCircuit;
+window.runEvaluation = runEvaluation;
+window.stopEvaluation = stopEvaluation;
+window.undo = undo;
     </script>
   </body>
 </html>
