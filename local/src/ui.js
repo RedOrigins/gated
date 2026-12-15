@@ -38,7 +38,7 @@ function clearResult() {
   document.getElementById("result").className = "result";
   document.getElementById("result").textContent = "";
   document.querySelectorAll("#truth-table-body tr").forEach((tr) => {
-    tr.classList.remove("ok", "bad");
+    tr.classList.remove("ok", "bad", "current");
     tr.querySelector(".yours").textContent = "";
   });
 }
@@ -58,6 +58,26 @@ function showResult(isCorrect, rows) {
   });
 }
 
+// Highlights the truth-table row the Evaluate button is currently showing and
+// fills in the circuit's output for it.
+function showEvaluationStep(rowIndex, Q) {
+  document.querySelectorAll("#truth-table-body tr").forEach((tr, i) => {
+    tr.classList.toggle("current", i === rowIndex);
+    if (i === rowIndex) tr.querySelector(".yours").textContent = bit(Q);
+  });
+}
+
+function setEvaluating(isEvaluating) {
+  document.getElementById("evaluate").textContent = isEvaluating
+    ? "Stop"
+    : "Evaluate";
+  if (!isEvaluating) {
+    document
+      .querySelectorAll("#truth-table-body tr")
+      .forEach((tr) => tr.classList.remove("current"));
+  }
+}
+
 window.addEventListener("DOMContentLoaded", () => {
   const select = document.getElementById("task-select");
   TASKS.forEach((task, i) => {
@@ -67,10 +87,12 @@ window.addEventListener("DOMContentLoaded", () => {
     select.appendChild(opt);
   });
   select.addEventListener("change", () => {
+    stopEvaluation();
     currentTaskIndex = Number(select.value);
     renderTask();
   });
   document.getElementById("submit").addEventListener("click", submit);
+  document.getElementById("evaluate").addEventListener("click", runEvaluation);
   document.getElementById("reset").addEventListener("click", resetCircuit);
   renderTask();
 });

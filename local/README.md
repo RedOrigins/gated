@@ -13,6 +13,9 @@ so it also works offline.
 - Drag gates from the tray at the bottom onto the board.
 - Drag from an output (right-hand circle) to an input to wire them up.
 - Hover over a gate or wire and press Delete (or Backspace) to remove it.
+- **Evaluate** steps through each input combination, one per second. Wires
+  carrying a 1 turn red, and the current truth-table row is highlighted with
+  your circuit's output. Press it again (Stop) to end early.
 - **Submit** checks your circuit against the truth table and highlights each row.
 - **Clear circuit** removes everything you've placed.
 
@@ -27,17 +30,20 @@ npm run build
 
 | File | What it is |
 |---|---|
-| `src/ConnectionPoint.js`, `GateInterface.js`, `InputOutput.js`, `Gate.js`, `Connection.js` | Copied unchanged from `public/js/` |
+| `src/ConnectionPoint.js`, `GateInterface.js`, `InputOutput.js`, `Gate.js` | Copied unchanged from `public/js/` |
+| `src/Connection.js` | From `public/js/`; `draw()` can now colour a wire red when it carries a 1 |
 | `src/main.js` | From `public/js/main.js`, with the changes listed below |
 | `src/fmin.min.js`, `src/images/` | Copied unchanged from `public/` |
-| `src/tasks.js` | The three tasks from `db/addTasks.js` |
+| `src/tasks.js` | The three tasks from `db/addTasks.js`, plus three new ones |
 | `src/ui.js`, `src/template.html` | Page around the canvas, replacing `views/circuitEditor.ejs` |
 | `build.js` | Inlines everything into `index.html` (p5.js 1.1.9 comes from npm) |
 
 ## Changes from the original
 
 - Task data comes from `src/tasks.js` instead of the database, and you can switch
-  between tasks on the page.
+  between tasks on the page. Three tasks were added: "A xor B xor C",
+  "(A and B) or (not A and C)" and "(A and B) or (B and C) or (A and C)".
+- Added an Evaluate button that animates the circuit through every input.
 - Submit shows the result on the page instead of POSTing to `/tasks/:id`.
 - Bootstrap and jQuery are no longer loaded; a few lines of CSS replace Bootstrap,
   and jQuery was never used.

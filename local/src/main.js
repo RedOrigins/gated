@@ -32,6 +32,11 @@ const fakeConnPoint = {
 
 let circuitOutput;
 
+// Inputs being shown by the Evaluate button ({ A, B, C }), or undefined.
+let simulationInputs;
+let simulationTimer;
+const simulationStepMs = 1000;
+
 function setup() {
   canvas = createCanvas(1200, 800);
   canvas.parent(holderElementId);
@@ -94,8 +99,16 @@ function draw() {
     currentDrawingConnection.updatePosition();
   }
 
+  if (simulationInputs) {
+    // Re-evaluate every frame so wires stay correct if the circuit is edited
+    // mid-run, including wires that don't (yet) lead to Q.
+    connections.forEach((connection) => {
+      connection.startPoint.evaluate(simulationInputs);
+    });
+  }
+
   connections.forEach((connection) => {
-    connection.draw();
+    connection.draw(!!simulationInputs);
   });
 
   gates.forEach((gate) => {
@@ -299,6 +312,7 @@ function evaluate(inputValues = {}) {
 // Checks the circuit against the selected task's truth table. In the original
 // project this POSTed the result to the server; here it is reported on the page.
 function submit() {
+  stopEvaluation();
   const task = getCurrentTask();
   let isCorrect = true;
   const rows = [];
@@ -316,8 +330,43 @@ function submit() {
   showResult(isCorrect, rows);
 }
 
+// Steps through each input combination in turn, colouring wires carrying a 1
+// red and showing the circuit's output in the truth table. Pressing the button
+// again while it is running stops it.
+function runEvaluation() {
+  if (simulationTimer !== undefined) {
+    stopEvaluation();
+    return;
+  }
+
+  clearResult();
+  setEvaluating(true);
+  let i = 0;
+
+  const step = () => {
+    if (i >= 1 << 3) {
+      stopEvaluation();
+      return;
+    }
+    const inputs = [!!(i & (1 << 2)), !!(i & (1 << 1)), !!(i & 1)];
+    simulationInputs = { A: inputs[0], B: inputs[1], C: inputs[2] };
+    showEvaluationStep(i, evaluate(simulationInputs));
+    i++;
+    simulationTimer = setTimeout(step, simulationStepMs);
+  };
+  step();
+}
+
+function stopEvaluation() {
+  clearTimeout(simulationTimer);
+  simulationTimer = undefined;
+  simulationInputs = undefined;
+  setEvaluating(false);
+}
+
 // Removes all placed gates and wires (keeps the template tray and A/B/C/Q).
 function resetCircuit() {
+  stopEvaluation();
   gates = gates.filter((gate) => gate.isTemplate);
   connections = [];
   inputOutputs.forEach((inputOutput) => (inputOutput.connection = undefined));
@@ -333,3 +382,5 @@ window.mouseReleased = mouseReleased;
 window.keyPressed = keyPressed;
 window.submit = submit;
 window.resetCircuit = resetCircuit;
+window.runEvaluation = runEvaluation;
+window.stopEvaluation = stopEvaluation;

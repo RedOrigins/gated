@@ -27,6 +27,7 @@
       th.yours, td.yours { color: #6c757d; }
       tr.ok td { background: #d4edda; }
       tr.bad td { background: #f8d7da; }
+      tr.current td { background: #fff3cd; font-weight: 600; }
       button {
         display: block; width: 100%; padding: 8px 12px; margin-bottom: 8px;
         font-size: 1rem; border-radius: 4px; cursor: pointer;
@@ -66,6 +67,7 @@
         </table>
 
         <button type="button" id="submit">Submit</button>
+        <button type="button" id="evaluate" class="secondary">Evaluate</button>
         <button type="button" id="reset" class="secondary">Clear circuit</button>
         <div id="result" class="result"></div>
 
@@ -74,6 +76,7 @@
           <ul>
             <li>Drag a gate from the tray at the bottom onto the board.</li>
             <li>Drag from an output (right-hand circle) to an input to connect them.</li>
+            <li>Evaluate steps through each input combination; wires carrying a 1 turn red.</li>
             <li>Hover over a gate or wire and press Delete or Backspace to remove it.</li>
           </ul>
         </div>

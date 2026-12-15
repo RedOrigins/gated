@@ -27,6 +27,7 @@
       th.yours, td.yours { color: #6c757d; }
       tr.ok td { background: #d4edda; }
       tr.bad td { background: #f8d7da; }
+      tr.current td { background: #fff3cd; font-weight: 600; }
       button {
         display: block; width: 100%; padding: 8px 12px; margin-bottom: 8px;
         font-size: 1rem; border-radius: 4px; cursor: pointer;
@@ -349,6 +350,7 @@
         </table>
 
         <button type="button" id="submit">Submit</button>
+        <button type="button" id="evaluate" class="secondary">Evaluate</button>
         <button type="button" id="reset" class="secondary">Clear circuit</button>
         <div id="result" class="result"></div>
 
@@ -357,6 +359,7 @@
           <ul>
             <li>Drag a gate from the tray at the bottom onto the board.</li>
             <li>Drag from an output (right-hand circle) to an input to connect them.</li>
+            <li>Evaluate steps through each input combination; wires carrying a 1 turn red.</li>
             <li>Hover over a gate or wire and press Delete or Backspace to remove it.</li>
           </ul>
         </div>
@@ -632,10 +635,11 @@ class Connection {
     };
   }
 
-  draw() {
+  // When showState is true the wire is drawn red if it is carrying a 1.
+  draw(showState = false) {
     push();
     strokeWeight(5);
-    stroke("black");
+    stroke(showState && this.startPoint.state ? "red" : "black");
     noFill();
     bezier(
       this.a1.x,
@@ -652,13 +656,16 @@ class Connection {
 }
 
 // ---- tasks.js ----
-// Tasks from the original project's db/addTasks.js. Each truth table is built
+// The first three tasks are from the original project's db/addTasks.js. Each truth table is built
 // from its expression, in the nested-object format the editor expects:
 // data[A][B][C] -> Q.
 const TASKS = [
   { name: "A and (B or C)", fn: (A, B, C) => A && (B || C) },
   { name: "A or (B and not C)", fn: (A, B, C) => A || (B && !C) },
   { name: "(not A) and B and C", fn: (A, B, C) => !A && B && C },
+  { name: "A xor B xor C", fn: (A, B, C) => A !== B !== C },
+  { name: "(A and B) or (not A and C)", fn: (A, B, C) => (A && B) || (!A && C) },
+  { name: "(A and B) or (B and C) or (A and C)", fn: (A, B, C) => (A && B) || (B && C) || (A && C) },
 ].map(({ name, fn }) => {
   const data = {};
   for (const A of [false, true]) {
@@ -712,7 +719,7 @@ function clearResult() {
   document.getElementById("result").className = "result";
   document.getElementById("result").textContent = "";
   document.querySelectorAll("#truth-table-body tr").forEach((tr) => {
-    tr.classList.remove("ok", "bad");
+    tr.classList.remove("ok", "bad", "current");
     tr.querySelector(".yours").textContent = "";
   });
 }
@@ -732,6 +739,26 @@ function showResult(isCorrect, rows) {
   });
 }
 
+// Highlights the truth-table row the Evaluate button is currently showing and
+// fills in the circuit's output for it.
+function showEvaluationStep(rowIndex, Q) {
+  document.querySelectorAll("#truth-table-body tr").forEach((tr, i) => {
+    tr.classList.toggle("current", i === rowIndex);
+    if (i === rowIndex) tr.querySelector(".yours").textContent = bit(Q);
+  });
+}
+
+function setEvaluating(isEvaluating) {
+  document.getElementById("evaluate").textContent = isEvaluating
+    ? "Stop"
+    : "Evaluate";
+  if (!isEvaluating) {
+    document
+      .querySelectorAll("#truth-table-body tr")
+      .forEach((tr) => tr.classList.remove("current"));
+  }
+}
+
 window.addEventListener("DOMContentLoaded", () => {
   const select = document.getElementById("task-select");
   TASKS.forEach((task, i) => {
@@ -741,10 +768,12 @@ window.addEventListener("DOMContentLoaded", () => {
     select.appendChild(opt);
   });
   select.addEventListener("change", () => {
+    stopEvaluation();
     currentTaskIndex = Number(select.value);
     renderTask();
   });
   document.getElementById("submit").addEventListener("click", submit);
+  document.getElementById("evaluate").addEventListener("click", runEvaluation);
   document.getElementById("reset").addEventListener("click", resetCircuit);
   renderTask();
 });
@@ -779,6 +808,11 @@ const fakeConnPoint = {
 };
 
 let circuitOutput;
+
+// Inputs being shown by the Evaluate button ({ A, B, C }), or undefined.
+let simulationInputs;
+let simulationTimer;
+const simulationStepMs = 1000;
 
 function setup() {
   canvas = createCanvas(1200, 800);
@@ -842,8 +876,16 @@ function draw() {
     currentDrawingConnection.updatePosition();
   }
 
+  if (simulationInputs) {
+    // Re-evaluate every frame so wires stay correct if the circuit is edited
+    // mid-run, including wires that don't (yet) lead to Q.
+    connections.forEach((connection) => {
+      connection.startPoint.evaluate(simulationInputs);
+    });
+  }
+
   connections.forEach((connection) => {
-    connection.draw();
+    connection.draw(!!simulationInputs);
   });
 
   gates.forEach((gate) => {
@@ -1047,6 +1089,7 @@ function evaluate(inputValues = {}) {
 // Checks the circuit against the selected task's truth table. In the original
 // project this POSTed the result to the server; here it is reported on the page.
 function submit() {
+  stopEvaluation();
   const task = getCurrentTask();
   let isCorrect = true;
   const rows = [];
@@ -1064,8 +1107,43 @@ function submit() {
   showResult(isCorrect, rows);
 }
 
+// Steps through each input combination in turn, colouring wires carrying a 1
+// red and showing the circuit's output in the truth table. Pressing the button
+// again while it is running stops it.
+function runEvaluation() {
+  if (simulationTimer !== undefined) {
+    stopEvaluation();
+    return;
+  }
+
+  clearResult();
+  setEvaluating(true);
+  let i = 0;
+
+  const step = () => {
+    if (i >= 1 << 3) {
+      stopEvaluation();
+      return;
+    }
+    const inputs = [!!(i & (1 << 2)), !!(i & (1 << 1)), !!(i & 1)];
+    simulationInputs = { A: inputs[0], B: inputs[1], C: inputs[2] };
+    showEvaluationStep(i, evaluate(simulationInputs));
+    i++;
+    simulationTimer = setTimeout(step, simulationStepMs);
+  };
+  step();
+}
+
+function stopEvaluation() {
+  clearTimeout(simulationTimer);
+  simulationTimer = undefined;
+  simulationInputs = undefined;
+  setEvaluating(false);
+}
+
 // Removes all placed gates and wires (keeps the template tray and A/B/C/Q).
 function resetCircuit() {
+  stopEvaluation();
   gates = gates.filter((gate) => gate.isTemplate);
   connections = [];
   inputOutputs.forEach((inputOutput) => (inputOutput.connection = undefined));
@@ -1081,6 +1159,8 @@ window.mouseReleased = mouseReleased;
 window.keyPressed = keyPressed;
 window.submit = submit;
 window.resetCircuit = resetCircuit;
+window.runEvaluation = runEvaluation;
+window.stopEvaluation = stopEvaluation;
     </script>
   </body>
 </html>

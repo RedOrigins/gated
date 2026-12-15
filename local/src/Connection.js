@@ -52,10 +52,11 @@ class Connection {
     };
   }
 
-  draw() {
+  // When showState is true the wire is drawn red if it is carrying a 1.
+  draw(showState = false) {
     push();
     strokeWeight(5);
-    stroke("black");
+    stroke(showState && this.startPoint.state ? "red" : "black");
     noFill();
     bezier(
       this.a1.x,
