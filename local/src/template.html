@@ -36,6 +36,9 @@
       button:hover { background: #0069d9; }
       button.secondary { background: #fff; color: #007bff; }
       button.secondary:hover { background: #e9f2ff; }
+      button:disabled, button:disabled:hover {
+        cursor: default; opacity: 0.5; background: #fff;
+      }
       .result { margin-top: 8px; padding: 0; border-radius: 4px; }
       .result.correct { padding: 10px; background: #d4edda; color: #155724; }
       .result.incorrect { padding: 10px; background: #f8d7da; color: #721c24; }
@@ -68,6 +71,7 @@
 
         <button type="button" id="submit">Submit</button>
         <button type="button" id="evaluate" class="secondary">Evaluate</button>
+        <button type="button" id="undo" class="secondary" disabled title="Undo the last change (Ctrl+Z)">Undo</button>
         <button type="button" id="reset" class="secondary">Clear circuit</button>
         <div id="result" class="result"></div>
 
@@ -78,6 +82,7 @@
             <li>Drag from an output (right-hand circle) to an input to connect them.</li>
             <li>Evaluate steps through each input combination; wires carrying a 1 turn red.</li>
             <li>Hover over a gate or wire and press Delete or Backspace to remove it.</li>
+            <li>Undo (or Ctrl+Z) reverses your last change.</li>
           </ul>
         </div>
       </div>

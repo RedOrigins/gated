@@ -36,6 +36,9 @@
       button:hover { background: #0069d9; }
       button.secondary { background: #fff; color: #007bff; }
       button.secondary:hover { background: #e9f2ff; }
+      button:disabled, button:disabled:hover {
+        cursor: default; opacity: 0.5; background: #fff;
+      }
       .result { margin-top: 8px; padding: 0; border-radius: 4px; }
       .result.correct { padding: 10px; background: #d4edda; color: #155724; }
       .result.incorrect { padding: 10px; background: #f8d7da; color: #721c24; }
@@ -351,6 +354,7 @@
 
         <button type="button" id="submit">Submit</button>
         <button type="button" id="evaluate" class="secondary">Evaluate</button>
+        <button type="button" id="undo" class="secondary" disabled title="Undo the last change (Ctrl+Z)">Undo</button>
         <button type="button" id="reset" class="secondary">Clear circuit</button>
         <div id="result" class="result"></div>
 
@@ -361,6 +365,7 @@
             <li>Drag from an output (right-hand circle) to an input to connect them.</li>
             <li>Evaluate steps through each input combination; wires carrying a 1 turn red.</li>
             <li>Hover over a gate or wire and press Delete or Backspace to remove it.</li>
+            <li>Undo (or Ctrl+Z) reverses your last change.</li>
           </ul>
         </div>
       </div>
@@ -759,6 +764,18 @@ function setEvaluating(isEvaluating) {
   }
 }
 
+function setUndoAvailable(isAvailable) {
+  document.getElementById("undo").disabled = !isAvailable;
+}
+
+// Ctrl+Z (Cmd+Z on a Mac) undoes the last change.
+document.addEventListener("keydown", (e) => {
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "z") {
+    e.preventDefault();
+    undo();
+  }
+});
+
 window.addEventListener("DOMContentLoaded", () => {
   const select = document.getElementById("task-select");
   TASKS.forEach((task, i) => {
@@ -774,6 +791,7 @@ window.addEventListener("DOMContentLoaded", () => {
   });
   document.getElementById("submit").addEventListener("click", submit);
   document.getElementById("evaluate").addEventListener("click", runEvaluation);
+  document.getElementById("undo").addEventListener("click", undo);
   document.getElementById("reset").addEventListener("click", resetCircuit);
   renderTask();
 });
@@ -813,6 +831,12 @@ let circuitOutput;
 let simulationInputs;
 let simulationTimer;
 const simulationStepMs = 1000;
+
+// Single-level undo: a snapshot of the circuit from before the last change.
+let undoSnapshot;
+// Snapshot taken on mouse press, kept as the undo point only if the drag
+// actually changed something.
+let pendingSnapshot;
 
 function setup() {
   canvas = createCanvas(1200, 800);
@@ -898,6 +922,7 @@ function draw() {
 }
 
 function mousePressed() {
+  pendingSnapshot = serializeCircuit();
   let clickedOnSomething = false;
 
   inputOutputs.forEach((inputOutput) => {
@@ -1023,10 +1048,16 @@ function mouseReleased() {
 
     currentDrawingConnection = undefined;
   }
+
+  if (pendingSnapshot !== undefined && pendingSnapshot !== serializeCircuit()) {
+    setUndoSnapshot(pendingSnapshot);
+  }
+  pendingSnapshot = undefined;
 }
 
 function keyPressed() {
   if (keyCode === DELETE || keyCode === BACKSPACE) {
+    const before = serializeCircuit();
     let haveDeletedElement = false;
 
     gates.forEach((gate) => {
@@ -1073,6 +1104,8 @@ function keyPressed() {
         haveDeletedElement = true;
       }
     });
+
+    if (haveDeletedElement) setUndoSnapshot(before);
   }
 }
 
@@ -1146,11 +1179,78 @@ function stopEvaluation() {
 // Removes all placed gates and wires (keeps the template tray and A/B/C/Q).
 function resetCircuit() {
   stopEvaluation();
+  const before = serializeCircuit();
   gates = gates.filter((gate) => gate.isTemplate);
   connections = [];
   inputOutputs.forEach((inputOutput) => (inputOutput.connection = undefined));
   selectedGate = undefined;
   currentDrawingConnection = undefined;
+  if (before !== serializeCircuit()) setUndoSnapshot(before);
+  clearResult();
+}
+
+// Describes a connection end as indices, so the circuit can be saved as JSON.
+function pointRef(point) {
+  if (point instanceof InputOutput) {
+    return { io: inputOutputs.indexOf(point) };
+  }
+  return {
+    gate: gates.indexOf(point.gate),
+    iface: point.gate.interfaces.indexOf(point),
+  };
+}
+
+function resolvePointRef(ref) {
+  if (ref.io !== undefined) return inputOutputs[ref.io];
+  return gates[ref.gate].interfaces[ref.iface];
+}
+
+// Saves the placed gates and wires (not the template tray) as a JSON string.
+function serializeCircuit() {
+  return JSON.stringify({
+    gates: gates.map((gate) => ({
+      type: gate.type,
+      pos: { x: gate.pos.x, y: gate.pos.y },
+      width: gate.width,
+      height: gate.height,
+      isTemplate: gate.isTemplate,
+    })),
+    connections: connections.map((connection) => ({
+      start: pointRef(connection.startPoint),
+      end: pointRef(connection.endPoint),
+    })),
+  });
+}
+
+function restoreCircuit(snapshot) {
+  const data = JSON.parse(snapshot);
+  inputOutputs.forEach((inputOutput) => (inputOutput.connection = undefined));
+  gates = data.gates.map(
+    (g) =>
+      new Gate(g.type, g.pos, g.width, g.height, gateImages[g.type], g.isTemplate)
+  );
+  connections = [];
+  data.connections.forEach((c) => {
+    connections.push(
+      new Connection(resolvePointRef(c.start), resolvePointRef(c.end))
+    );
+  });
+}
+
+function setUndoSnapshot(snapshot) {
+  undoSnapshot = snapshot;
+  setUndoAvailable(true);
+}
+
+// Puts the circuit back to how it was before the last change. Only one level.
+function undo() {
+  // Ignore mid-drag, when the circuit is half-way through a change.
+  if (undoSnapshot === undefined || selectedGate || currentDrawingConnection) {
+    return;
+  }
+  restoreCircuit(undoSnapshot);
+  undoSnapshot = undefined;
+  setUndoAvailable(false);
   clearResult();
 }
 
@@ -1163,6 +1263,7 @@ window.submit = submit;
 window.resetCircuit = resetCircuit;
 window.runEvaluation = runEvaluation;
 window.stopEvaluation = stopEvaluation;
+window.undo = undo;
     </script>
   </body>
 </html>

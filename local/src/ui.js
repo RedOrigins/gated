@@ -78,6 +78,18 @@ function setEvaluating(isEvaluating) {
   }
 }
 
+function setUndoAvailable(isAvailable) {
+  document.getElementById("undo").disabled = !isAvailable;
+}
+
+// Ctrl+Z (Cmd+Z on a Mac) undoes the last change.
+document.addEventListener("keydown", (e) => {
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "z") {
+    e.preventDefault();
+    undo();
+  }
+});
+
 window.addEventListener("DOMContentLoaded", () => {
   const select = document.getElementById("task-select");
   TASKS.forEach((task, i) => {
@@ -93,6 +105,7 @@ window.addEventListener("DOMContentLoaded", () => {
   });
   document.getElementById("submit").addEventListener("click", submit);
   document.getElementById("evaluate").addEventListener("click", runEvaluation);
+  document.getElementById("undo").addEventListener("click", undo);
   document.getElementById("reset").addEventListener("click", resetCircuit);
   renderTask();
 });

@@ -18,6 +18,8 @@ so it also works offline.
   your circuit's output. At the end every row turns green or red, as with
   Submit. Press it again (Stop) to end early.
 - **Submit** checks your circuit against the truth table and highlights each row.
+- **Undo** (or Ctrl+Z / Cmd+Z) reverses your last change: deleting, placing,
+  moving or wiring a gate, or clearing the circuit. It's one level only.
 - **Clear circuit** removes everything you've placed.
 
 ## Source and rebuilding
@@ -44,6 +46,7 @@ npm run build
 - Task data comes from `src/tasks.js` instead of the database, and you can switch
   between tasks on the page. Three tasks were added: "A xor B xor C",
   "(A and B) or (not A and C)" and "(A and B) or (B and C) or (A and C)".
+- Added a single-level Undo button and Ctrl+Z shortcut.
 - Added an Evaluate button that animates the circuit through every input.
 - Submit shows the result on the page instead of POSTing to `/tasks/:id`.
 - Bootstrap and jQuery are no longer loaded; a few lines of CSS replace Bootstrap,

@@ -37,6 +37,12 @@ let simulationInputs;
 let simulationTimer;
 const simulationStepMs = 1000;
 
+// Single-level undo: a snapshot of the circuit from before the last change.
+let undoSnapshot;
+// Snapshot taken on mouse press, kept as the undo point only if the drag
+// actually changed something.
+let pendingSnapshot;
+
 function setup() {
   canvas = createCanvas(1200, 800);
   canvas.parent(holderElementId);
@@ -121,6 +127,7 @@ function draw() {
 }
 
 function mousePressed() {
+  pendingSnapshot = serializeCircuit();
   let clickedOnSomething = false;
 
   inputOutputs.forEach((inputOutput) => {
@@ -246,10 +253,16 @@ function mouseReleased() {
 
     currentDrawingConnection = undefined;
   }
+
+  if (pendingSnapshot !== undefined && pendingSnapshot !== serializeCircuit()) {
+    setUndoSnapshot(pendingSnapshot);
+  }
+  pendingSnapshot = undefined;
 }
 
 function keyPressed() {
   if (keyCode === DELETE || keyCode === BACKSPACE) {
+    const before = serializeCircuit();
     let haveDeletedElement = false;
 
     gates.forEach((gate) => {
@@ -296,6 +309,8 @@ function keyPressed() {
         haveDeletedElement = true;
       }
     });
+
+    if (haveDeletedElement) setUndoSnapshot(before);
   }
 }
 
@@ -369,11 +384,78 @@ function stopEvaluation() {
 // Removes all placed gates and wires (keeps the template tray and A/B/C/Q).
 function resetCircuit() {
   stopEvaluation();
+  const before = serializeCircuit();
   gates = gates.filter((gate) => gate.isTemplate);
   connections = [];
   inputOutputs.forEach((inputOutput) => (inputOutput.connection = undefined));
   selectedGate = undefined;
   currentDrawingConnection = undefined;
+  if (before !== serializeCircuit()) setUndoSnapshot(before);
+  clearResult();
+}
+
+// Describes a connection end as indices, so the circuit can be saved as JSON.
+function pointRef(point) {
+  if (point instanceof InputOutput) {
+    return { io: inputOutputs.indexOf(point) };
+  }
+  return {
+    gate: gates.indexOf(point.gate),
+    iface: point.gate.interfaces.indexOf(point),
+  };
+}
+
+function resolvePointRef(ref) {
+  if (ref.io !== undefined) return inputOutputs[ref.io];
+  return gates[ref.gate].interfaces[ref.iface];
+}
+
+// Saves the placed gates and wires (not the template tray) as a JSON string.
+function serializeCircuit() {
+  return JSON.stringify({
+    gates: gates.map((gate) => ({
+      type: gate.type,
+      pos: { x: gate.pos.x, y: gate.pos.y },
+      width: gate.width,
+      height: gate.height,
+      isTemplate: gate.isTemplate,
+    })),
+    connections: connections.map((connection) => ({
+      start: pointRef(connection.startPoint),
+      end: pointRef(connection.endPoint),
+    })),
+  });
+}
+
+function restoreCircuit(snapshot) {
+  const data = JSON.parse(snapshot);
+  inputOutputs.forEach((inputOutput) => (inputOutput.connection = undefined));
+  gates = data.gates.map(
+    (g) =>
+      new Gate(g.type, g.pos, g.width, g.height, gateImages[g.type], g.isTemplate)
+  );
+  connections = [];
+  data.connections.forEach((c) => {
+    connections.push(
+      new Connection(resolvePointRef(c.start), resolvePointRef(c.end))
+    );
+  });
+}
+
+function setUndoSnapshot(snapshot) {
+  undoSnapshot = snapshot;
+  setUndoAvailable(true);
+}
+
+// Puts the circuit back to how it was before the last change. Only one level.
+function undo() {
+  // Ignore mid-drag, when the circuit is half-way through a change.
+  if (undoSnapshot === undefined || selectedGate || currentDrawingConnection) {
+    return;
+  }
+  restoreCircuit(undoSnapshot);
+  undoSnapshot = undefined;
+  setUndoAvailable(false);
   clearResult();
 }
 
@@ -386,3 +468,4 @@ window.submit = submit;
 window.resetCircuit = resetCircuit;
 window.runEvaluation = runEvaluation;
 window.stopEvaluation = stopEvaluation;
+window.undo = undo;
