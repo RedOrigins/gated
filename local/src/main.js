@@ -331,8 +331,9 @@ function submit() {
 }
 
 // Steps through each input combination in turn, colouring wires carrying a 1
-// red and showing the circuit's output in the truth table. Pressing the button
-// again while it is running stops it.
+// red and showing the circuit's output in the truth table. When it finishes it
+// shows the full result, as Submit does. Pressing the button again while it is
+// running stops it without a result.
 function runEvaluation() {
   if (simulationTimer !== undefined) {
     stopEvaluation();
@@ -345,7 +346,8 @@ function runEvaluation() {
 
   const step = () => {
     if (i >= 1 << 3) {
-      stopEvaluation();
+      // Finished every combination: show the full result, as Submit does.
+      submit();
       return;
     }
     const inputs = [!!(i & (1 << 2)), !!(i & (1 << 1)), !!(i & 1)];

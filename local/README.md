@@ -15,7 +15,8 @@ so it also works offline.
 - Hover over a gate or wire and press Delete (or Backspace) to remove it.
 - **Evaluate** steps through each input combination, one per second. Wires
   carrying a 1 turn red, and the current truth-table row is highlighted with
-  your circuit's output. Press it again (Stop) to end early.
+  your circuit's output. At the end every row turns green or red, as with
+  Submit. Press it again (Stop) to end early.
 - **Submit** checks your circuit against the truth table and highlights each row.
 - **Clear circuit** removes everything you've placed.
 
