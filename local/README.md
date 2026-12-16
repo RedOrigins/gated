@@ -26,7 +26,8 @@ per browser and per device.
 - Hover over a gate or wire and press Delete or Backspace to remove it.
 - A circuit with a loop can't be evaluated: the loop is drawn in orange.
 - Click a chapter's gate icon in the path to see that gate's card again.
-- Show hint and Intro buttons are by the level title. Start over (bottom of the
+- Intro and Hint buttons are by the level title. The hint unlocks once you've
+  had a go: pressed Check or Step through with something on the board. Start over (bottom of the
   path) erases saved progress after a second click.
 
 ## Levels

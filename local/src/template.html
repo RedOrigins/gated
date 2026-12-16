@@ -178,12 +178,12 @@
       #level-title { margin: 2px 0 4px; font-size: 34px; line-height: 1.05; letter-spacing: -0.5px; }
       #level-goal { margin: 0; font-size: 18px; max-width: 62ch; }
       .head-buttons { display: flex; gap: 8px; }
-      #hint {
-        margin: 0 0 12px;
-        padding: 10px 14px;
-        background: var(--step-soft);
-        border-radius: 10px;
-        max-width: 70ch;
+      #hint-btn { display: inline-flex; align-items: center; gap: 6px; }
+      #hint-btn.unlocked { animation: wiggle 0.6s ease-in-out; border-color: var(--go); }
+      @keyframes wiggle {
+        20% { transform: rotate(-6deg) scale(1.08); }
+        40% { transform: rotate(5deg) scale(1.08); }
+        60% { transform: rotate(-3deg); }
       }
       #sketch-holder canvas {
         display: block;
@@ -344,10 +344,9 @@
           </div>
           <div class="head-buttons">
             <button type="button" id="intro-btn">Intro</button>
-            <button type="button" id="hint-btn">Show hint</button>
+            <button type="button" id="hint-btn">Hint</button>
           </div>
         </div>
-        <p id="hint" hidden></p>
         <div id="sketch-holder"></div>
       </main>
 

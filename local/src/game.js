@@ -21,7 +21,7 @@ function bit(v) {
 // ---- Saved progress (one browser only; works without storage too) ----
 
 function loadProgress() {
-  const fresh = { done: {}, seenIntro: {}, current: LEVELS[0].id, muted: false };
+  const fresh = { done: {}, seenIntro: {}, attempted: {}, current: LEVELS[0].id, muted: false };
   try {
     const saved = JSON.parse(localStorage.getItem(storageKey));
     return saved ? { ...fresh, ...saved } : fresh;
@@ -202,9 +202,7 @@ function openLevel(i, { showIntro = true } = {}) {
   $("level-number").textContent = `Level ${i + 1} of ${LEVELS.length} · ${level.chapter}`;
   $("level-title").textContent = level.title;
   $("level-goal").textContent = level.goal;
-  $("hint").hidden = true;
-  $("hint").textContent = level.hint;
-  $("hint-btn").textContent = "Show hint";
+  updateHintButton();
   $("intro-btn").hidden = !(level.intro || level.newGate);
   renderTruthTable(level);
   clearResult();
@@ -255,6 +253,52 @@ function renderTruthTable(level) {
     tr.appendChild(td);
     body.appendChild(tr);
   });
+}
+
+// ---- Hints ----
+
+// The hint unlocks once the player has had a go: pressed Check or Step through
+// with something on the board. Completed levels always have it.
+function hintUnlocked(level) {
+  return isDone(level) || !!progress.attempted[level.id];
+}
+
+function updateHintButton() {
+  const btn = $("hint-btn");
+  const unlocked = hintUnlocked(LEVELS[levelIndex]);
+  btn.disabled = !unlocked;
+  btn.innerHTML = unlocked ? "Hint" : lockIcon + " Hint";
+  btn.title = unlocked
+    ? "Show a hint for this level"
+    : "Build something and press Check to unlock a hint";
+}
+
+function recordAttempt() {
+  const level = LEVELS[levelIndex];
+  if (hintUnlocked(level)) return;
+  progress.attempted[level.id] = true;
+  saveProgress();
+  updateHintButton();
+  // A little wiggle so the newly available hint gets noticed.
+  const btn = $("hint-btn");
+  btn.classList.remove("unlocked");
+  void btn.offsetWidth; // restart the animation
+  btn.classList.add("unlocked");
+}
+
+function showHintCard() {
+  const level = LEVELS[levelIndex];
+  if (isModalOpen() || checking || !hintUnlocked(level)) return;
+  const card = el("div", "intro");
+  card.appendChild(el("p", "badge", "Hint"));
+  card.appendChild(el("h2", "", level.title));
+  card.appendChild(el("p", "", level.hint));
+  const ok = el("button", "primary", "Got it");
+  ok.type = "button";
+  ok.addEventListener("click", closeModal);
+  card.appendChild(ok);
+  sfx.open();
+  openModal(card, closeModal);
 }
 
 // ---- Feedback the editor calls ----
@@ -371,6 +415,7 @@ function levelComplete() {
   const firstSolve = !isDone(level);
   progress.done[level.id] = true;
   saveProgress();
+  updateHintButton();
   renderPath();
 
   showMessage("ok", "Correct! Every row matches.");
@@ -605,11 +650,7 @@ window.addEventListener("DOMContentLoaded", () => {
   $("evaluate").addEventListener("click", runEvaluation);
   $("undo").addEventListener("click", undo);
   $("reset").addEventListener("click", resetCircuit);
-  $("hint-btn").addEventListener("click", () => {
-    const hint = $("hint");
-    hint.hidden = !hint.hidden;
-    $("hint-btn").textContent = hint.hidden ? "Show hint" : "Hide hint";
-  });
+  $("hint-btn").addEventListener("click", showHintCard);
   $("intro-btn").addEventListener("click", () => showIntroCard(LEVELS[levelIndex]));
   $("sound").addEventListener("click", () => {
     progress.muted = !progress.muted;
@@ -632,7 +673,7 @@ window.addEventListener("DOMContentLoaded", () => {
       }, 4000);
       return;
     }
-    progress = { done: {}, seenIntro: {}, current: LEVELS[0].id, muted: progress.muted };
+    progress = { done: {}, seenIntro: {}, attempted: {}, current: LEVELS[0].id, muted: progress.muted };
     saveProgress();
     armed = false;
     resetBtn.textContent = "Start over";

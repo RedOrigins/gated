@@ -490,8 +490,15 @@ function evaluateOutputs(inputValues) {
 
 // Runs every row of the truth table and hands the results to the game, which
 // animates them and celebrates a win.
+// True when nothing has been placed or wired: checking that doesn't count as
+// an attempt for unlocking the hint.
+function circuitIsEmpty() {
+  return connections.length === 0 && gates.every((gate) => gate.isTemplate);
+}
+
 function checkCircuit() {
   stopEvaluation();
+  if (!circuitIsEmpty()) recordAttempt();
   if (circuitHasLoop()) {
     showLoopError();
     return;
@@ -513,6 +520,7 @@ function runEvaluation() {
   }
 
   clearResult();
+  if (!circuitIsEmpty()) recordAttempt();
   if (circuitHasLoop()) {
     showLoopError();
     return;
