@@ -5,7 +5,7 @@ editor from the Gated A Level project. It runs without the original Express
 server, MongoDB or login system.
 
 **`index.html` is the whole game.** Open it in a browser (double-click works, no
-server needed). p5.js, fmin, the gate images and all the code are inlined, so it
+server needed). p5.js, fmin and all the code are inlined, so it
 also works offline. Progress is saved in the browser (localStorage), so it's
 per browser and per device.
 
@@ -25,6 +25,7 @@ per browser and per device.
 - **Undo** (or Ctrl+Z / Cmd+Z) reverses your last change, one level only.
 - Hover over a gate or wire and press Delete or Backspace to remove it.
 - A circuit with a loop can't be evaluated: the loop is drawn in orange.
+- Click a chapter's gate icon in the path to see that gate's card again.
 - Show hint and Intro buttons are by the level title. Start over (bottom of the
   path) erases saved progress after a second click.
 
@@ -57,8 +58,10 @@ npm run build
 | `src/levels.js` | Level and gate definitions |
 | `src/game.js` | Level path, intro and complete cards, checking, sounds, confetti, saved progress |
 | `src/main.js` | The p5.js editor: building each level's board, dragging, wiring, undo, loop detection |
+| `src/gateShapes.js` | The four gate symbols as vector paths, traced from the original PNGs, so they stay sharp at any size |
 | `src/template.html` | Page layout and styles |
-| `src/Gate.js`, `GateInterface.js` | Copied unchanged from `public/js/` |
+| `src/GateInterface.js` | Copied unchanged from `public/js/` |
+| `src/Gate.js` | From `public/js/`; draws the vector symbol instead of an image |
 | `src/ConnectionPoint.js`, `Connection.js`, `InputOutput.js` | From `public/js/`, extended for multi-wire outputs, red/orange wires and input switches |
-| `src/fmin.min.js`, `src/images/` | Copied unchanged from `public/` |
+| `src/fmin.min.js` | Copied unchanged from `public/js/` |
 | `build.js` | Inlines everything into `index.html` (p5.js 1.1.9 comes from npm) |

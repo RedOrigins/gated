@@ -1,12 +1,11 @@
 import GateInterface from "./GateInterface.js";
 
 class Gate {
-  constructor(type, pos, width, height, image, isTemplate = false) {
+  constructor(type, pos, width, height, isTemplate = false) {
     this.type = type;
     this.pos = pos;
     this.width = width;
     this.height = height;
-    this.image = image;
     this.isTemplate = isTemplate;
 
     this.interfaces = [];
@@ -70,7 +69,15 @@ class Gate {
   }
 
   draw(isDrawingConnection = false) {
-    image(this.image, this.pos.x, this.pos.y, this.width, this.height);
+    // Drawn as vector paths (gateShapes.js) so it stays sharp at any size.
+    drawGateShape(
+      drawingContext,
+      this.type,
+      this.pos.x,
+      this.pos.y,
+      this.width,
+      this.height
+    );
 
     this.interfaces.forEach((gateInterface) => {
       gateInterface.draw(isDrawingConnection);

@@ -133,16 +133,28 @@ function renderPath() {
       chapter = level.chapter;
       const head = document.createElement("li");
       head.className = "chapter";
-      const gate = LEVELS.find((l) => l.chapter === chapter && l.newGate);
-      if (gate) {
-        const img = document.createElement("img");
-        img.src = GATE_IMAGES[gate.newGate];
-        img.alt = "";
-        head.appendChild(img);
-      }
       const span = document.createElement("span");
       span.textContent = chapter;
-      head.appendChild(span);
+
+      // A chapter that introduces a gate shows its symbol. Once the chapter is
+      // unlocked, clicking it shows that gate's intro card again.
+      const gateLevel = LEVELS.find((l) => l.chapter === chapter && l.newGate);
+      if (gateLevel) {
+        const type = gateLevel.newGate;
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "chapter-btn";
+        btn.innerHTML = gateSvg(type);
+        btn.appendChild(span);
+        btn.disabled = !isUnlocked(LEVELS.indexOf(gateLevel));
+        btn.title = btn.disabled
+          ? `Reach this chapter to unlock the ${GATE_INFO[type].name} gate`
+          : `About the ${GATE_INFO[type].name} gate`;
+        btn.addEventListener("click", () => showGateCard(type));
+        head.appendChild(btn);
+      } else {
+        head.appendChild(span);
+      }
       list.appendChild(head);
     }
 
@@ -425,6 +437,38 @@ function gateTruthTable(type) {
   return table;
 }
 
+// The card introducing a gate: its symbol, truth table and what it does.
+function gateCardContent(card, type, badge) {
+  const info = GATE_INFO[type];
+  card.appendChild(el("p", "badge", badge));
+  card.appendChild(el("h2", "", `Meet the ${info.name} gate`));
+  const row = el("div", "gate-intro");
+  const pic = el("div", "gate-pic");
+  pic.innerHTML = gateSvg(type);
+  pic.setAttribute("role", "img");
+  pic.setAttribute("aria-label", `${info.name} gate symbol`);
+  row.appendChild(pic);
+  row.appendChild(gateTruthTable(type));
+  card.appendChild(row);
+  card.appendChild(el("p", "", `The ${info.name} gate ${info.summary}`));
+  card.appendChild(
+    el("p", "small", "Inputs go in on the left, the output comes out on the right.")
+  );
+}
+
+// Reopened from the level path: the same card, without changing progress.
+function showGateCard(type) {
+  if (isModalOpen() || checking) return;
+  const card = el("div", "intro");
+  gateCardContent(card, type, `${GATE_INFO[type].name} gate`);
+  const ok = el("button", "primary", "Got it");
+  ok.type = "button";
+  ok.addEventListener("click", closeModal);
+  card.appendChild(ok);
+  sfx.open();
+  openModal(card, closeModal);
+}
+
 function showIntroCard(level) {
   const card = el("div", "intro");
   const done = () => {
@@ -434,20 +478,7 @@ function showIntroCard(level) {
   };
 
   if (level.newGate) {
-    const info = GATE_INFO[level.newGate];
-    card.appendChild(el("p", "badge", "New gate unlocked"));
-    card.appendChild(el("h2", "", `Meet the ${info.name} gate`));
-    const row = el("div", "gate-intro");
-    const img = el("img");
-    img.src = GATE_IMAGES[level.newGate];
-    img.alt = `${info.name} gate symbol`;
-    row.appendChild(img);
-    row.appendChild(gateTruthTable(level.newGate));
-    card.appendChild(row);
-    card.appendChild(el("p", "", `The ${info.name} gate ${info.summary}`));
-    card.appendChild(
-      el("p", "small", "Inputs go in on the left, the output comes out on the right.")
-    );
+    gateCardContent(card, level.newGate, "New gate unlocked");
   } else {
     card.appendChild(el("h2", "", level.intro.heading));
     level.intro.body.forEach((text) => card.appendChild(el("p", "", text)));

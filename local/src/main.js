@@ -20,8 +20,6 @@ const templateSizes = {
 const holderElementId = "sketch-holder";
 let canvas;
 
-let gateImages = {};
-
 let level;
 let gates = [];
 let inputOutputs = [];
@@ -62,13 +60,7 @@ function setup() {
   canvas = createCanvas(1200, 800);
   canvas.parent(holderElementId);
 
-  // Gate images are embedded as data URIs by build.js (see GATE_IMAGES).
-  gateImages = {
-    and: loadImage(GATE_IMAGES.and),
-    not: loadImage(GATE_IMAGES.not),
-    or: loadImage(GATE_IMAGES.or),
-    xor: loadImage(GATE_IMAGES.xor),
-  };
+  updatePixelDensity();
 
   onEditorReady();
 }
@@ -119,10 +111,26 @@ function loadLevel(newLevel) {
       },
       size.width,
       size.height,
-      gateImages[type],
       true
     );
   });
+}
+
+// The board is 1200x800 in drawing units but is shown at whatever size fits
+// the page. Match the canvas's real pixels to its displayed size and the
+// screen's density, so it isn't upscaled (and blurry) on big or high-DPI
+// screens. Capped to keep the canvas a sensible size.
+function updatePixelDensity() {
+  const shownWidth = canvas.elt.getBoundingClientRect().width || width;
+  const density = Math.min(
+    4,
+    (window.devicePixelRatio || 1) * Math.max(1, shownWidth / width)
+  );
+  if (Math.abs(density - pixelDensity()) > 0.05) pixelDensity(density);
+}
+
+function windowResized() {
+  updatePixelDensity();
 }
 
 function draw() {
@@ -290,8 +298,7 @@ function mousePressed(event) {
           gate.type,
           { x: mouseX - mouseOffset.x, y: mouseY - mouseOffset.y },
           gate.width * gateScaleFactor,
-          gate.height * gateScaleFactor,
-          gate.image
+          gate.height * gateScaleFactor
         );
         selectedGateIsNew = true;
         gates.push(selectedGate);
@@ -600,7 +607,7 @@ function restoreCircuit(snapshot) {
   inputOutputs.forEach((inputOutput) => (inputOutput.connections = []));
   gates = data.gates.map(
     (g) =>
-      new Gate(g.type, g.pos, g.width, g.height, gateImages[g.type], g.isTemplate)
+      new Gate(g.type, g.pos, g.width, g.height, g.isTemplate)
   );
   connections = [];
   data.connections.forEach((c) => {
@@ -633,3 +640,4 @@ window.draw = draw;
 window.mousePressed = mousePressed;
 window.mouseReleased = mouseReleased;
 window.keyPressed = keyPressed;
+window.windowResized = windowResized;

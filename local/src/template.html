@@ -92,14 +92,30 @@
         font-size: 13px;
         font-weight: 700;
       }
-      .chapter img {
-        width: 34px;
-        height: 20px;
-        object-fit: contain;
+      .chapter svg {
+        width: 40px;
+        height: 24px;
         background: #e9ecf6;
-        border-radius: 4px;
-        padding: 2px;
+        border-radius: 5px;
+        padding: 3px;
+        flex: none;
       }
+      .chapter-btn {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        background: none;
+        border: 0;
+        padding: 3px 6px 3px 3px;
+        margin-left: -3px;
+        color: inherit;
+        font: inherit;
+        font-weight: inherit;
+        border-radius: 8px;
+      }
+      .chapter-btn:hover:not(:disabled) { background: var(--night-2); color: var(--night-ink); }
+      .chapter-btn:hover:not(:disabled) svg { background: #fff; }
+      .chapter-btn:disabled { opacity: 0.5; }
       .node {
         display: grid;
         grid-template-columns: 34px 1fr;
@@ -262,7 +278,8 @@
         border-radius: 999px;
       }
       .gate-intro { display: flex; align-items: center; gap: 18px; margin: 8px 0 14px; }
-      .gate-intro img { width: 150px; background: #eef1f7; border-radius: 12px; padding: 10px; }
+      .gate-pic { width: 150px; flex: none; background: #eef1f7; border-radius: 12px; padding: 12px; }
+      .gate-pic svg { display: block; width: 100%; height: auto; }
       table.mini { border-collapse: collapse; font-variant-numeric: tabular-nums; }
       table.mini th, table.mini td { padding: 3px 10px; text-align: center; border-bottom: 1px solid var(--line); }
       table.mini th { font-size: 13px; color: var(--muted); }

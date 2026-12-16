@@ -1,5 +1,5 @@
-// Builds index.html: a single self-contained file with p5.js, fmin, the gate
-// images (as base64 data URIs) and all editor code inlined.
+// Builds index.html: a single self-contained file with p5.js, fmin and all
+// the game and editor code inlined.
 // Usage: npm install && npm run build
 const fs = require("fs");
 const path = require("path");
@@ -10,6 +10,7 @@ const read = (f) => fs.readFileSync(f, "utf8");
 // The editor was written as ES modules; strip import/export and concatenate in
 // dependency order so it runs as one plain inline script.
 const moduleOrder = [
+  "gateShapes.js",
   "ConnectionPoint.js",
   "GateInterface.js",
   "InputOutput.js",
@@ -25,15 +26,7 @@ const stripModule = (code) =>
     .replace(/^export default .*$/gm, "")
     .trim();
 
-const images = {};
-for (const type of ["and", "not", "or", "xor"]) {
-  const file = src(`images/Gate_${type.toUpperCase()}.png`);
-  images[type] =
-    "data:image/png;base64," + fs.readFileSync(file).toString("base64");
-}
-
 const app = [
-  `const GATE_IMAGES = ${JSON.stringify(images)};`,
   ...moduleOrder.map((f) => `// ---- ${f} ----\n${stripModule(read(src(f)))}`),
 ].join("\n\n");
 
