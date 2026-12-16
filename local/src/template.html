@@ -299,6 +299,59 @@
       .buttons button { flex: 1; }
       .buttons .primary { font-size: 18px; }
 
+      /* ---- Finale ---- */
+      #finale {
+        position: fixed;
+        inset: 0;
+        z-index: 15;
+        display: grid;
+        place-items: center;
+        padding: 24px;
+        overflow-y: auto;
+        color: var(--night-ink);
+        background: radial-gradient(circle at 50% 22%, #2c3866 0, var(--night) 55%, #0a0e1b 100%);
+        animation: fade 0.4s;
+      }
+      #finale[hidden] { display: none; }
+      .finale-inner { width: min(640px, 100%); text-align: center; }
+      .trophy svg { display: block; width: 180px; height: 180px; margin: 0 auto -6px; }
+      .trophy .glow { fill: url(#glow); }
+      .trophy .rays { fill: rgba(255, 196, 61, 0.3); transform-origin: 80px 80px; animation: spin 20s linear infinite; }
+      .trophy .cup { transform-origin: 80px 118px; animation: trophy-pop 0.8s 0.1s cubic-bezier(0.2, 1.6, 0.4, 1) both; }
+      .finale-kicker { margin: 0 0 4px; color: #7ee2b0; font-weight: 800; font-size: 13px; letter-spacing: 0.12em; text-transform: uppercase; }
+      #finale h2 { margin: 0 0 10px; font-size: clamp(36px, 6vw, 54px); line-height: 1.05; letter-spacing: -1px; color: #fff; }
+      .finale-lead { margin: 0 auto 22px; max-width: 520px; font-size: 17px; color: var(--night-muted); }
+      .finale-gates { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 22px; }
+      .finale-gate {
+        background: #fff;
+        color: var(--ink);
+        border-radius: 14px;
+        padding: 12px 10px 8px;
+        font-weight: 800;
+        animation: gate-in 0.5s cubic-bezier(0.2, 1.5, 0.4, 1) both;
+      }
+      .finale-gate svg { display: block; width: 100%; height: 54px; margin-bottom: 4px; }
+      .finale-stats { display: flex; justify-content: center; gap: 34px; margin-bottom: 18px; }
+      .finale-stats b { display: block; font-size: 32px; line-height: 1.1; color: #fff; }
+      .finale-stats span { font-size: 13px; color: var(--night-muted); }
+      .finale-next { margin: 0 auto 22px; max-width: 520px; font-size: 14px; color: var(--night-muted); }
+      #finale .buttons { max-width: 440px; margin: 0 auto; }
+      #finale .buttons button:not(.primary) { background: transparent; color: var(--night-ink); border-color: #3a4569; }
+      @keyframes spin { to { transform: rotate(360deg); } }
+      @keyframes trophy-pop { from { transform: scale(0) rotate(-14deg); } }
+      @keyframes gate-in { from { transform: translateY(16px) scale(0.9); opacity: 0; } }
+      @media (prefers-reduced-motion: reduce) {
+        .trophy .rays, .trophy .cup, .finale-gate { animation: none; }
+      }
+      @media (max-width: 560px) {
+        .finale-gates { grid-template-columns: repeat(2, 1fr); }
+      }
+
+      /* The trophy at the end of the level path */
+      .node.finish .dot svg { display: block; }
+      .node.finish.done .dot { background: #f5b301; border-color: #f5b301; color: #3b2a05; }
+      .node.finish.done .name { color: #ffd86b; font-weight: 700; }
+
       #confetti { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 20; }
 
       @media (max-width: 1100px) {
@@ -384,6 +437,7 @@
     <div id="modal" class="modal" hidden>
       <div id="modal-card" role="dialog" aria-modal="true"></div>
     </div>
+    <div id="finale" hidden></div>
     <canvas id="confetti" hidden></canvas>
 
     <script>

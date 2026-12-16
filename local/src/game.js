@@ -108,6 +108,18 @@ const sfx = {
     tone(2637, { dur: 0.3, vol: 0.04 });
   },
   open: () => tone(392, { dur: 0.12, type: "triangle", vol: 0.08, slideTo: 523 }),
+  // The end of the game: a rising run, a held major chord and a sparkle.
+  finale: () => {
+    [392, 523.3, 659.3, 784, 1046.5].forEach((f, i) =>
+      tone(f, { start: i * 0.1, dur: 0.3, type: "triangle", vol: 0.14 })
+    );
+    [523.3, 659.3, 784, 1046.5].forEach((f) =>
+      tone(f, { start: 0.6, dur: 1.6, type: "triangle", vol: 0.09 })
+    );
+    [2093, 2637, 3136, 2637, 3136, 4186].forEach((f, i) =>
+      tone(f, { start: 0.7 + i * 0.09, dur: 0.35, vol: 0.035 })
+    );
+  },
 };
 
 // ---- Level path (left sidebar) ----
@@ -116,6 +128,13 @@ const lockIcon =
   '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M7 10V7a5 5 0 0 1 10 0v3h1a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1h1zm2 0h6V7a3 3 0 0 0-6 0v3z"/></svg>';
 
 
+
+const trophyIcon =
+  '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M7 3h10v2h3v2a5 5 0 0 1-4.4 5A5 5 0 0 1 13 14.9V17h3v2H8v-2h3v-2.1A5 5 0 0 1 8.4 12 5 5 0 0 1 4 7V5h3V3zm0 4H6a3 3 0 0 0 1.2 2.4A7 7 0 0 1 7 8V7zm10 0v1a7 7 0 0 1-.2 1.4A3 3 0 0 0 18 7h-1zM6 20h12v2H6z"/></svg>';
+
+function allDone() {
+  return LEVELS.every(isDone);
+}
 
 function renderPath() {
   const list = $("level-list");
@@ -181,6 +200,20 @@ function renderPath() {
     li.appendChild(btn);
     list.appendChild(li);
   });
+
+  // The finish line: a trophy that lights up when every level is done and
+  // reopens the end screen.
+  const finished = allDone();
+  const li = document.createElement("li");
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "node finish" + (finished ? " done" : " locked");
+  btn.disabled = !finished;
+  btn.title = finished ? "You finished Gated! Click to celebrate again" : "Finish every level to win the trophy";
+  btn.innerHTML = `<span class="dot">${trophyIcon}</span><span class="name">Finish</span>`;
+  btn.addEventListener("click", showFinale);
+  li.appendChild(btn);
+  list.appendChild(li);
 
   const solved = LEVELS.filter(isDone).length;
   $("done-total").textContent = `${solved} of ${LEVELS.length}`;
@@ -419,16 +452,22 @@ function levelComplete() {
   renderPath();
 
   showMessage("ok", "Correct! Every row matches.");
+
+  // Finishing the last level ends the game: the big finale instead of a card.
+  if (levelIndex === LEVELS.length - 1 && allDone()) {
+    setTimeout(showFinale, reduceMotion ? 0 : 400);
+    return;
+  }
+
   sfx.win();
   confetti();
-
   setTimeout(() => showCompleteCard(level, firstSolve), reduceMotion ? 0 : 650);
 }
 
 // ---- Cards (intro and level complete) ----
 
 function isModalOpen() {
-  return !$("modal").hidden;
+  return !$("modal").hidden || !$("finale").hidden;
 }
 
 function openModal(card, onPrimary) {
@@ -585,33 +624,59 @@ function praise() {
 
 // ---- Confetti ----
 
-function confetti() {
+// All bursts share one canvas and one animation loop, so several can overlap.
+let confettiPieces = [];
+let confettiRunning = false;
+
+// A burst of confetti from (x, y). The default is a pop from the middle of the
+// screen; the finale fires cannons from the bottom corners by passing their own
+// position and velocity ranges.
+function confetti({
+  x = innerWidth / 2,
+  y = innerHeight * 0.45,
+  count = 160,
+  spreadX = 200,
+  vx = [-9, 9],
+  vy = [-22, -6],
+  life = 2600,
+} = {}) {
   if (reduceMotion) return;
+  const colours = ["#e0282e", "#f5b301", "#22a06b", "#2f6fed", "#ff7ab6"];
+  const rand = ([a, b]) => a + Math.random() * (b - a);
+  const born = performance.now();
+  for (let i = 0; i < count; i++) {
+    confettiPieces.push({
+      x: x + (Math.random() - 0.5) * spreadX,
+      y,
+      vx: rand(vx),
+      vy: rand(vy),
+      size: 6 + Math.random() * 6,
+      spin: Math.random() * Math.PI,
+      vspin: (Math.random() - 0.5) * 0.4,
+      colour: colours[Math.floor(Math.random() * colours.length)],
+      born,
+      life,
+    });
+  }
+  if (!confettiRunning) startConfetti();
+}
+
+function startConfetti() {
   const cvs = $("confetti");
   const ctx = cvs.getContext("2d");
   const dpr = window.devicePixelRatio || 1;
   cvs.width = innerWidth * dpr;
   cvs.height = innerHeight * dpr;
-  ctx.scale(dpr, dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   cvs.hidden = false;
+  confettiRunning = true;
 
-  const colours = ["#e0282e", "#f5b301", "#22a06b", "#2f6fed", "#ff7ab6"];
-  const pieces = Array.from({ length: 160 }, () => ({
-    x: innerWidth / 2 + (Math.random() - 0.5) * 200,
-    y: innerHeight * 0.45,
-    vx: (Math.random() - 0.5) * 18,
-    vy: -Math.random() * 16 - 6,
-    size: 6 + Math.random() * 6,
-    spin: Math.random() * Math.PI,
-    vspin: (Math.random() - 0.5) * 0.4,
-    colour: colours[Math.floor(Math.random() * colours.length)],
-  }));
-
-  const start = performance.now();
   function frame(now) {
-    const t = now - start;
     ctx.clearRect(0, 0, innerWidth, innerHeight);
-    pieces.forEach((p) => {
+    confettiPieces = confettiPieces.filter(
+      (p) => now - p.born < p.life && p.y < innerHeight + 40
+    );
+    confettiPieces.forEach((p) => {
       p.vy += 0.45;
       p.vx *= 0.99;
       p.x += p.vx;
@@ -620,15 +685,113 @@ function confetti() {
       ctx.save();
       ctx.translate(p.x, p.y);
       ctx.rotate(p.spin);
-      ctx.globalAlpha = Math.max(0, 1 - t / 2600);
+      ctx.globalAlpha = Math.max(0, 1 - (now - p.born) / p.life);
       ctx.fillStyle = p.colour;
       ctx.fillRect(-p.size / 2, -p.size / 4, p.size, p.size / 2);
       ctx.restore();
     });
-    if (t < 2600) requestAnimationFrame(frame);
-    else cvs.hidden = true;
+    if (confettiPieces.length) {
+      requestAnimationFrame(frame);
+    } else {
+      confettiRunning = false;
+      cvs.hidden = true;
+    }
   }
   requestAnimationFrame(frame);
+}
+
+// ---- The finale (after the last level) ----
+
+function trophySvg() {
+  const rays = Array.from({ length: 12 }, (_, i) => {
+    const a = (i / 12) * Math.PI * 2;
+    const p = (d) => `${(80 + 78 * Math.cos(a + d)).toFixed(1)},${(80 + 78 * Math.sin(a + d)).toFixed(1)}`;
+    return `<polygon points="80,80 ${p(-0.11)} ${p(0.11)}"/>`;
+  }).join("");
+  return `<svg viewBox="0 0 160 160" aria-hidden="true">
+    <defs><linearGradient id="gold" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffe17a"/><stop offset="1" stop-color="#f0a500"/></linearGradient>
+      <radialGradient id="glow"><stop offset="0" stop-color="#ffd25a" stop-opacity="0.45"/><stop offset="1" stop-color="#ffd25a" stop-opacity="0"/></radialGradient></defs>
+    <circle class="glow" cx="80" cy="80" r="78"/>
+    <g class="rays">${rays}</g>
+    <g class="cup" stroke="#a86a06" stroke-width="3" stroke-linejoin="round">
+      <path d="M53 46H40c0 18 8 28 18 32M107 46h13c0 18-8 28-18 32" fill="none"/>
+      <path d="M52 36h56v26c0 20-12 34-28 34S52 82 52 62z" fill="url(#gold)"/>
+      <rect x="73" y="95" width="14" height="13" fill="url(#gold)"/>
+      <rect x="62" y="106" width="36" height="7" rx="2" fill="url(#gold)"/>
+      <rect x="56" y="112" width="48" height="13" rx="3" fill="url(#gold)"/>
+      <path d="M80 50l4 8.5 9.3 1.2-6.8 6.4 1.7 9.2L80 70.8l-8.2 4.5 1.7-9.2-6.8-6.4 9.3-1.2z" fill="#fff8d6" stroke="none"/>
+      <path d="M60 42v18c0 8 3 14 7 18" fill="none" stroke="#fff" stroke-opacity="0.55" stroke-width="4" stroke-linecap="round"/>
+    </g>
+  </svg>`;
+}
+
+function showFinale() {
+  const finale = $("finale");
+  if (!finale.hidden) return;
+  closeModal();
+
+  const gates = ["not", "and", "or", "xor"]
+    .map(
+      (type, i) =>
+        `<div class="finale-gate" style="animation-delay: ${0.5 + i * 0.15}s">${gateSvg(type)}<span>${GATE_INFO[type].name}</span></div>`
+    )
+    .join("");
+
+  finale.innerHTML = `
+    <div class="finale-inner" role="dialog" aria-modal="true" aria-labelledby="finale-title">
+      <div class="trophy">${trophySvg()}</div>
+      <p class="finale-kicker">All ${LEVELS.length} levels complete</p>
+      <h2 id="finale-title">You finished Gated!</h2>
+      <p class="finale-lead">You started by wiring A to Q. You finished by building a half adder: the circuit computers use to start adding numbers.</p>
+      <div class="finale-gates">${gates}</div>
+      <div class="finale-stats">
+        <div><b>${LEVELS.length}</b><span>levels solved</span></div>
+        <div><b>4</b><span>gates learned</span></div>
+        <div><b>1</b><span>half adder built</span></div>
+      </div>
+      <p class="finale-next">What's next? Two half adders and an OR gate make a full adder. Chain full adders side by side and you can add numbers of any size, which is what the adder inside a processor does.</p>
+      <div class="buttons">
+        <button type="button" id="finale-replay">Play from level 1</button>
+        <button type="button" class="primary" id="finale-close">Back to the levels</button>
+      </div>
+    </div>`;
+  finale.hidden = false;
+
+  const close = () => {
+    finale.hidden = true;
+  };
+  $("finale-close").addEventListener("click", close);
+  $("finale-replay").addEventListener("click", () => {
+    close();
+    openLevel(0, { showIntro: false });
+  });
+  finale.onkeydown = (e) => {
+    if (e.key === "Enter" || e.key === "Escape") {
+      e.preventDefault();
+      close();
+    }
+  };
+  $("finale-close").focus();
+
+  sfx.finale();
+  // Cannons from both bottom corners, then a pop in the middle.
+  const cannon = (left) =>
+    confetti({
+      x: left ? 0 : innerWidth,
+      y: innerHeight,
+      count: 140,
+      spreadX: 0,
+      vx: left ? [4, 17] : [-17, -4],
+      vy: [-30, -16],
+      life: 3400,
+    });
+  cannon(true);
+  cannon(false);
+  setTimeout(() => {
+    cannon(true);
+    cannon(false);
+  }, 700);
+  setTimeout(() => confetti({ count: 200 }), 1300);
 }
 
 // ---- Start-up ----
