@@ -217,7 +217,30 @@ function renderPath() {
 
   const solved = LEVELS.filter(isDone).length;
   $("done-total").textContent = `${solved} of ${LEVELS.length}`;
-  $("path-progress").style.height = `${(solved / LEVELS.length) * 100}%`;
+  updatePathLine();
+}
+
+// The track line runs from the top of the path to the centre of the Finish
+// trophy, and the green fill to the centre of the last completed level's dot
+// (the trophy once everything is done), so neither runs past its last circle.
+function updatePathLine() {
+  const track = document.querySelector(".track");
+  const dots = [...document.querySelectorAll("#level-list .node .dot")];
+  if (!track || !dots.length) return;
+  const top = track.getBoundingClientRect().top;
+  const centre = (dot) => {
+    const r = dot.getBoundingClientRect();
+    return r.top + r.height / 2 - top;
+  };
+  track.style.setProperty("--line-end", `${centre(dots[dots.length - 1])}px`);
+
+  // dots[i] is level i's dot; the last one is the trophy.
+  let last = -1;
+  LEVELS.forEach((level, i) => {
+    if (isDone(level)) last = i;
+  });
+  const fillTo = allDone() ? dots.length - 1 : last;
+  $("path-progress").style.height = fillTo < 0 ? "0px" : `${centre(dots[fillTo])}px`;
 }
 
 // ---- Loading a level ----
@@ -807,6 +830,8 @@ function onEditorReady() {
   let start = saved >= 0 && isUnlocked(saved) ? saved : 0;
   openLevel(start);
 }
+
+window.addEventListener("resize", updatePathLine);
 
 window.addEventListener("DOMContentLoaded", () => {
   $("check").addEventListener("click", checkCircuit);
