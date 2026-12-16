@@ -1,0 +1,625 @@
+// The game around the editor: the level path, intro cards, checking with
+// sound and confetti, and saved progress.
+
+const storageKey = "gated-progress-v1";
+const reduceMotion =
+  window.matchMedia &&
+  window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+let progress = loadProgress();
+let levelIndex = 0;
+let checking = false;
+
+function $(id) {
+  return document.getElementById(id);
+}
+
+function bit(v) {
+  return v ? "1" : "0";
+}
+
+// ---- Saved progress (one browser only; works without storage too) ----
+
+function loadProgress() {
+  const fresh = { done: {}, seenIntro: {}, current: LEVELS[0].id, muted: false };
+  try {
+    const saved = JSON.parse(localStorage.getItem(storageKey));
+    return saved ? { ...fresh, ...saved } : fresh;
+  } catch (e) {
+    return fresh;
+  }
+}
+
+function saveProgress() {
+  try {
+    localStorage.setItem(storageKey, JSON.stringify(progress));
+  } catch (e) {
+    // Storage unavailable (private browsing etc.): progress lasts this visit.
+  }
+}
+
+function isDone(level) {
+  return !!progress.done[level.id];
+}
+
+function isUnlocked(index) {
+  return index === 0 || isDone(LEVELS[index - 1]);
+}
+
+// ---- Sound effects (Web Audio, no files) ----
+
+let audio;
+function audioContext() {
+  if (!audio) {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return null;
+    audio = new Ctx();
+  }
+  if (audio.state === "suspended") audio.resume();
+  return audio;
+}
+
+function tone(freq, opts = {}) {
+  if (progress.muted) return;
+  const a = audioContext();
+  if (!a) return;
+  const { start = 0, dur = 0.15, type = "sine", vol = 0.15, slideTo } = opts;
+  const t = a.currentTime + start;
+  const osc = a.createOscillator();
+  const gain = a.createGain();
+  osc.type = type;
+  osc.frequency.setValueAtTime(freq, t);
+  if (slideTo) osc.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
+  gain.gain.setValueAtTime(0.0001, t);
+  gain.gain.exponentialRampToValueAtTime(vol, t + 0.01);
+  gain.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  osc.connect(gain);
+  gain.connect(a.destination);
+  osc.start(t);
+  osc.stop(t + dur + 0.05);
+}
+
+// Rising notes for each correct truth-table row (C major pentatonic).
+const rowNotes = [523.3, 587.3, 659.3, 784, 880, 1046.5, 1174.7, 1318.5];
+
+const sfx = {
+  pickUp: () => tone(520, { dur: 0.06, type: "triangle", vol: 0.1 }),
+  place: () => tone(330, { dur: 0.1, type: "triangle", vol: 0.16, slideTo: 250 }),
+  connect: () => {
+    tone(660, { dur: 0.08, vol: 0.13 });
+    tone(990, { start: 0.05, dur: 0.12, vol: 0.1 });
+  },
+  remove: () =>
+    tone(320, { dur: 0.16, type: "sawtooth", vol: 0.05, slideTo: 110 }),
+  toggle: (on) => tone(on ? 880 : 440, { dur: 0.07, type: "square", vol: 0.05 }),
+  undo: () => tone(520, { dur: 0.12, type: "triangle", vol: 0.12, slideTo: 340 }),
+  row: (i, ok) =>
+    ok
+      ? tone(rowNotes[i % rowNotes.length], { dur: 0.14, type: "triangle", vol: 0.15 })
+      : tone(140, { dur: 0.16, type: "sawtooth", vol: 0.07 }),
+  wrong: () => {
+    tone(233, { dur: 0.16, type: "square", vol: 0.06 });
+    tone(175, { start: 0.14, dur: 0.32, type: "square", vol: 0.06 });
+  },
+  win: () => {
+    [523.3, 659.3, 784, 1046.5].forEach((f, i) =>
+      tone(f, { start: i * 0.09, dur: 0.4, type: "triangle", vol: 0.16 })
+    );
+    [1568, 2093, 2637].forEach((f, i) =>
+      tone(f, { start: 0.45 + i * 0.06, dur: 0.3, vol: 0.05 })
+    );
+  },
+  tick: () => {
+    tone(1318.5, { dur: 0.45, vol: 0.13 });
+    tone(2637, { dur: 0.3, vol: 0.04 });
+  },
+  open: () => tone(392, { dur: 0.12, type: "triangle", vol: 0.08, slideTo: 523 }),
+};
+
+// ---- Level path (left sidebar) ----
+
+const lockIcon =
+  '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M7 10V7a5 5 0 0 1 10 0v3h1a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1h1zm2 0h6V7a3 3 0 0 0-6 0v3z"/></svg>';
+
+
+
+function renderPath() {
+  const list = $("level-list");
+  list.innerHTML = "";
+  let chapter;
+
+  LEVELS.forEach((level, i) => {
+    if (level.chapter !== chapter) {
+      chapter = level.chapter;
+      const head = document.createElement("li");
+      head.className = "chapter";
+      const gate = LEVELS.find((l) => l.chapter === chapter && l.newGate);
+      if (gate) {
+        const img = document.createElement("img");
+        img.src = GATE_IMAGES[gate.newGate];
+        img.alt = "";
+        head.appendChild(img);
+      }
+      const span = document.createElement("span");
+      span.textContent = chapter;
+      head.appendChild(span);
+      list.appendChild(head);
+    }
+
+    const unlocked = isUnlocked(i);
+    const done = isDone(level);
+    const li = document.createElement("li");
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className =
+      "node" +
+      (done ? " done" : "") +
+      (!unlocked ? " locked" : "") +
+      (i === levelIndex ? " current" : "");
+    btn.disabled = !unlocked;
+    btn.dataset.index = i;
+
+    const dot = document.createElement("span");
+    dot.className = "dot";
+    if (unlocked) dot.textContent = i + 1;
+    else dot.innerHTML = lockIcon;
+
+    const name = document.createElement("span");
+    name.className = "name";
+    name.textContent = level.title;
+
+    if (done) btn.setAttribute("aria-label", `${level.title}, complete`);
+
+    btn.append(dot, name);
+    btn.addEventListener("click", () => openLevel(i));
+    li.appendChild(btn);
+    list.appendChild(li);
+  });
+
+  const solved = LEVELS.filter(isDone).length;
+  $("done-total").textContent = `${solved} of ${LEVELS.length}`;
+  $("path-progress").style.height = `${(solved / LEVELS.length) * 100}%`;
+}
+
+// ---- Loading a level ----
+
+function openLevel(i, { showIntro = true } = {}) {
+  if (!isUnlocked(i) || checking) return;
+  levelIndex = i;
+  const level = LEVELS[i];
+  progress.current = level.id;
+  saveProgress();
+
+  loadLevel(level);
+  renderPath();
+
+  $("level-number").textContent = `Level ${i + 1} of ${LEVELS.length} · ${level.chapter}`;
+  $("level-title").textContent = level.title;
+  $("level-goal").textContent = level.goal;
+  $("hint").hidden = true;
+  $("hint").textContent = level.hint;
+  $("hint-btn").textContent = "Show hint";
+  $("intro-btn").hidden = !(level.intro || level.newGate);
+  renderTruthTable(level);
+  clearResult();
+
+  const current = document.querySelector(".node.current");
+  if (current) current.scrollIntoView({ block: "nearest" });
+
+  if (showIntro && (level.intro || level.newGate) && !progress.seenIntro[level.id]) {
+    showIntroCard(level);
+  }
+}
+
+function renderTruthTable(level) {
+  const outputs = Object.keys(level.outputs);
+  const head = $("tt-head");
+  head.innerHTML = "";
+  const tr = document.createElement("tr");
+  [...level.inputs, ...outputs].forEach((label, i) => {
+    const th = document.createElement("th");
+    th.textContent = label;
+    if (i >= level.inputs.length) th.className = "out";
+    tr.appendChild(th);
+  });
+  const yours = document.createElement("th");
+  yours.className = "yours";
+  yours.textContent = "Yours";
+  yours.title = "Your circuit's output, filled in when you check it";
+  tr.appendChild(yours);
+  head.appendChild(tr);
+
+  const body = $("tt-body");
+  body.innerHTML = "";
+  truthTable(level).forEach((row) => {
+    const tr = document.createElement("tr");
+    level.inputs.forEach((label) => {
+      const td = document.createElement("td");
+      td.textContent = bit(row.inputs[label]);
+      tr.appendChild(td);
+    });
+    outputs.forEach((label) => {
+      const td = document.createElement("td");
+      td.className = "out";
+      td.textContent = bit(row.expected[label]);
+      tr.appendChild(td);
+    });
+    const td = document.createElement("td");
+    td.className = "yours";
+    tr.appendChild(td);
+    body.appendChild(tr);
+  });
+}
+
+// ---- Feedback the editor calls ----
+
+function clearResult() {
+  if (checking) return;
+  $("result").className = "result";
+  $("result").textContent = "";
+  document.querySelectorAll("#tt-body tr").forEach((tr) => {
+    tr.classList.remove("ok", "bad", "current");
+    tr.querySelector(".yours").textContent = "";
+  });
+}
+
+let loopWarningShown = false;
+function setLoopWarning(hasLoop) {
+  if (hasLoop === loopWarningShown) return;
+  loopWarningShown = hasLoop;
+  $("loop-warning").hidden = !hasLoop;
+}
+
+function showLoopError() {
+  showMessage(
+    "bad",
+    "Can't check this circuit: it contains a loop (the orange wires). Remove a wire from the loop and try again."
+  );
+  sfx.wrong();
+}
+
+function showMessage(kind, text) {
+  $("result").className = "result " + kind;
+  $("result").textContent = text;
+}
+
+function setUndoAvailable(isAvailable) {
+  $("undo").disabled = !isAvailable;
+}
+
+function setEvaluating(isEvaluating) {
+  $("evaluate").textContent = isEvaluating ? "Stop" : "Step through";
+  if (!isEvaluating) {
+    document
+      .querySelectorAll("#tt-body tr")
+      .forEach((tr) => tr.classList.remove("current"));
+  }
+}
+
+function outputsText(outputs) {
+  return Object.values(outputs).map(bit).join(" ");
+}
+
+// Step through: highlight the row being shown and fill in the circuit's output.
+function showStep(rowIndex, actual) {
+  document.querySelectorAll("#tt-body tr").forEach((tr, i) => {
+    tr.classList.toggle("current", i === rowIndex);
+    if (i === rowIndex) tr.querySelector(".yours").textContent = outputsText(actual);
+  });
+  sfx.toggle(true);
+}
+
+// Check: sweep down the table marking each row, then celebrate or explain.
+function showCheck(rows) {
+  if (checking) return;
+  clearResult();
+  checking = true;
+  setButtonsBusy(true);
+
+  const trs = document.querySelectorAll("#tt-body tr");
+  const delay = reduceMotion ? 0 : Math.max(90, 900 / rows.length);
+  let correct = 0;
+
+  rows.forEach((row, i) => {
+    setTimeout(() => {
+      const ok = Object.keys(row.expected).every(
+        (label) => row.expected[label] === row.actual[label]
+      );
+      if (ok) correct++;
+      trs[i].querySelector(".yours").textContent = outputsText(row.actual);
+      trs[i].classList.add(ok ? "ok" : "bad");
+      sfx.row(i, ok);
+
+      if (i === rows.length - 1) {
+        setTimeout(() => {
+          checking = false;
+          setButtonsBusy(false);
+          if (correct === rows.length) levelComplete();
+          else levelFailed(correct, rows.length);
+        }, delay + 150);
+      }
+    }, i * delay);
+  });
+}
+
+function setButtonsBusy(busy) {
+  ["check", "evaluate", "reset"].forEach((id) => ($(id).disabled = busy));
+}
+
+function levelFailed(correct, total) {
+  sfx.wrong();
+  showMessage(
+    "bad",
+    correct === 0
+      ? "Not yet: none of the rows match. Flip the switches to see what your circuit does."
+      : `So close: ${correct} of ${total} rows match. The red rows don't.`
+  );
+  const table = $("truth-table");
+  table.classList.remove("shake");
+  void table.offsetWidth; // restart the animation
+  table.classList.add("shake");
+}
+
+function levelComplete() {
+  const level = LEVELS[levelIndex];
+  const firstSolve = !isDone(level);
+  progress.done[level.id] = true;
+  saveProgress();
+  renderPath();
+
+  showMessage("ok", "Correct! Every row matches.");
+  sfx.win();
+  confetti();
+
+  setTimeout(() => showCompleteCard(level, firstSolve), reduceMotion ? 0 : 650);
+}
+
+// ---- Cards (intro and level complete) ----
+
+function isModalOpen() {
+  return !$("modal").hidden;
+}
+
+function openModal(card, onPrimary) {
+  const modal = $("modal");
+  const box = $("modal-card");
+  box.innerHTML = "";
+  box.appendChild(card);
+  modal.hidden = false;
+  modal.onkeydown = (e) => {
+    if (e.key === "Enter" || e.key === "Escape") {
+      e.preventDefault();
+      onPrimary();
+    }
+  };
+  const primary = box.querySelector(".primary");
+  if (primary) primary.focus();
+}
+
+function closeModal() {
+  $("modal").hidden = true;
+}
+
+function el(tag, className, text) {
+  const e = document.createElement(tag);
+  if (className) e.className = className;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+function gateTruthTable(type) {
+  const info = GATE_INFO[type];
+  const table = el("table", "mini");
+  const head = el("tr");
+  const labels = info.inputs === 1 ? ["In"] : ["In 1", "In 2"];
+  [...labels, "Out"].forEach((l) => head.appendChild(el("th", "", l)));
+  table.appendChild(head);
+  const combos = info.inputs === 1 ? [[false], [true]] : [[false, false], [false, true], [true, false], [true, true]];
+  combos.forEach((ins) => {
+    const tr = el("tr");
+    ins.forEach((v) => tr.appendChild(el("td", "", bit(v))));
+    const out = info.fn(...ins);
+    tr.appendChild(el("td", out ? "on" : "", bit(out)));
+    table.appendChild(tr);
+  });
+  return table;
+}
+
+function showIntroCard(level) {
+  const card = el("div", "intro");
+  const done = () => {
+    progress.seenIntro[level.id] = true;
+    saveProgress();
+    closeModal();
+  };
+
+  if (level.newGate) {
+    const info = GATE_INFO[level.newGate];
+    card.appendChild(el("p", "badge", "New gate unlocked"));
+    card.appendChild(el("h2", "", `Meet the ${info.name} gate`));
+    const row = el("div", "gate-intro");
+    const img = el("img");
+    img.src = GATE_IMAGES[level.newGate];
+    img.alt = `${info.name} gate symbol`;
+    row.appendChild(img);
+    row.appendChild(gateTruthTable(level.newGate));
+    card.appendChild(row);
+    card.appendChild(el("p", "", `The ${info.name} gate ${info.summary}`));
+    card.appendChild(
+      el("p", "small", "Inputs go in on the left, the output comes out on the right.")
+    );
+  } else {
+    card.appendChild(el("h2", "", level.intro.heading));
+    level.intro.body.forEach((text) => card.appendChild(el("p", "", text)));
+  }
+
+  const go = el("button", "primary", "Let's go");
+  go.type = "button";
+  go.addEventListener("click", done);
+  card.appendChild(go);
+  sfx.open();
+  openModal(card, done);
+}
+
+function showCompleteCard(level, firstSolve) {
+  const isLast = levelIndex === LEVELS.length - 1;
+  const card = el("div", "complete");
+
+  // A big green tick that pops in.
+  const tick = el("div", "big-tick");
+  tick.innerHTML =
+    '<svg viewBox="0 0 52 52" aria-hidden="true"><circle cx="26" cy="26" r="24"/><path d="M15 27l7 7 15-16"/></svg>';
+  card.appendChild(tick);
+  setTimeout(sfx.tick, reduceMotion ? 0 : 350);
+
+  card.appendChild(el("h2", "", isLast ? "You finished Gated!" : praise()));
+  card.appendChild(el("p", "", `Level ${levelIndex + 1}, ${level.title}, is complete.`));
+
+  if (isLast) {
+    card.appendChild(
+      el(
+        "p",
+        "small",
+        "You've built a half adder, the starting point of every computer's arithmetic."
+      )
+    );
+  } else if (firstSolve && LEVELS[levelIndex + 1].newGate) {
+    card.appendChild(
+      el("p", "unlock", `Unlocked: the ${GATE_INFO[LEVELS[levelIndex + 1].newGate].name} gate`)
+    );
+  }
+
+  const buttons = el("div", "buttons");
+  const replay = el("button", "", "Replay level");
+  replay.type = "button";
+  replay.addEventListener("click", () => {
+    closeModal();
+    openLevel(levelIndex, { showIntro: false });
+  });
+  const next = el("button", "primary", isLast ? "Back to level 1" : "Next level");
+  next.type = "button";
+  const goNext = () => {
+    closeModal();
+    openLevel(isLast ? 0 : levelIndex + 1);
+  };
+  next.addEventListener("click", goNext);
+  buttons.append(replay, next);
+  card.appendChild(buttons);
+  openModal(card, goNext);
+}
+
+const praises = ["Nice work!", "Great job!", "Nailed it!", "Brilliant!", "Spot on!"];
+function praise() {
+  return praises[Math.floor(Math.random() * praises.length)];
+}
+
+// ---- Confetti ----
+
+function confetti() {
+  if (reduceMotion) return;
+  const cvs = $("confetti");
+  const ctx = cvs.getContext("2d");
+  const dpr = window.devicePixelRatio || 1;
+  cvs.width = innerWidth * dpr;
+  cvs.height = innerHeight * dpr;
+  ctx.scale(dpr, dpr);
+  cvs.hidden = false;
+
+  const colours = ["#e0282e", "#f5b301", "#22a06b", "#2f6fed", "#ff7ab6"];
+  const pieces = Array.from({ length: 160 }, () => ({
+    x: innerWidth / 2 + (Math.random() - 0.5) * 200,
+    y: innerHeight * 0.45,
+    vx: (Math.random() - 0.5) * 18,
+    vy: -Math.random() * 16 - 6,
+    size: 6 + Math.random() * 6,
+    spin: Math.random() * Math.PI,
+    vspin: (Math.random() - 0.5) * 0.4,
+    colour: colours[Math.floor(Math.random() * colours.length)],
+  }));
+
+  const start = performance.now();
+  function frame(now) {
+    const t = now - start;
+    ctx.clearRect(0, 0, innerWidth, innerHeight);
+    pieces.forEach((p) => {
+      p.vy += 0.45;
+      p.vx *= 0.99;
+      p.x += p.vx;
+      p.y += p.vy;
+      p.spin += p.vspin;
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.rotate(p.spin);
+      ctx.globalAlpha = Math.max(0, 1 - t / 2600);
+      ctx.fillStyle = p.colour;
+      ctx.fillRect(-p.size / 2, -p.size / 4, p.size, p.size / 2);
+      ctx.restore();
+    });
+    if (t < 2600) requestAnimationFrame(frame);
+    else cvs.hidden = true;
+  }
+  requestAnimationFrame(frame);
+}
+
+// ---- Start-up ----
+
+function updateSoundButton() {
+  $("sound").textContent = progress.muted ? "Sound: off" : "Sound: on";
+  $("sound").setAttribute("aria-pressed", String(!progress.muted));
+}
+
+// Called by the editor once its canvas exists.
+function onEditorReady() {
+  const saved = LEVELS.findIndex((l) => l.id === progress.current);
+  let start = saved >= 0 && isUnlocked(saved) ? saved : 0;
+  openLevel(start);
+}
+
+window.addEventListener("DOMContentLoaded", () => {
+  $("check").addEventListener("click", checkCircuit);
+  $("evaluate").addEventListener("click", runEvaluation);
+  $("undo").addEventListener("click", undo);
+  $("reset").addEventListener("click", resetCircuit);
+  $("hint-btn").addEventListener("click", () => {
+    const hint = $("hint");
+    hint.hidden = !hint.hidden;
+    $("hint-btn").textContent = hint.hidden ? "Show hint" : "Hide hint";
+  });
+  $("intro-btn").addEventListener("click", () => showIntroCard(LEVELS[levelIndex]));
+  $("sound").addEventListener("click", () => {
+    progress.muted = !progress.muted;
+    saveProgress();
+    updateSoundButton();
+    sfx.toggle(true);
+  });
+  updateSoundButton();
+
+  // Start over: a two-step button, so one click can't wipe progress.
+  const resetBtn = $("reset-progress");
+  let armed = false;
+  resetBtn.addEventListener("click", () => {
+    if (!armed) {
+      armed = true;
+      resetBtn.textContent = "Click again to erase all progress";
+      setTimeout(() => {
+        armed = false;
+        resetBtn.textContent = "Start over";
+      }, 4000);
+      return;
+    }
+    progress = { done: {}, seenIntro: {}, current: LEVELS[0].id, muted: progress.muted };
+    saveProgress();
+    armed = false;
+    resetBtn.textContent = "Start over";
+    openLevel(0);
+  });
+});
+
+// Ctrl+Z (Cmd+Z on a Mac) undoes the last change.
+document.addEventListener("keydown", (e) => {
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "z") {
+    if (isModalOpen()) return;
+    e.preventDefault();
+    undo();
+  }
+});

@@ -64,8 +64,10 @@ class InputOutput extends ConnectionPoint {
       fill(30);
       text(isOn ? "1" : "0", b.x + b.w / 2, b.y + b.h + 12);
     } else {
+      // Longer labels such as "Carry" are set smaller to fit the board.
+      textSize(this.label.length > 1 ? 24 : 32);
       fill(isOn ? color(220, 40, 40) : 30);
-      text(this.label, this.pos.x + 15, this.pos.y + 10);
+      text(this.label, this.pos.x + 15, this.pos.y + (this.label.length > 1 ? 8 : 10));
     }
     pop();
   }

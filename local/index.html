@@ -5,50 +5,298 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Gated: Logic Gate Editor</title>
     <style>
-      * { box-sizing: border-box; }
+      :root {
+        --ink: #1b2036;
+        --muted: #5d6680;
+        --bg: #f3f5fa;
+        --panel: #ffffff;
+        --line: #dde2ec;
+        --night: #141a2e;
+        --night-2: #1f2742;
+        --night-ink: #e9ecf6;
+        --night-muted: #9aa3c0;
+        --signal: #e0282e;
+        --go: #1f9d63;
+        --go-soft: #d7f2e4;
+        --bad-soft: #fbdcdc;
+        --step-soft: #fff1c2;
+      }
+      * { box-sizing: border-box; min-width: 0; }
       body {
         margin: 0;
-        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
-        color: #212529;
-        background: #fff;
+        font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+        color: var(--ink);
+        background: var(--bg);
       }
-      .layout { display: flex; gap: 24px; padding: 16px; align-items: flex-start; }
-      .sidebar { flex: 0 0 280px; }
-      .sidebar h3 { margin: 0 0 12px; font-size: 1.6rem; font-weight: 500; }
-      .sidebar h4 { margin: 16px 0 8px; font-size: 1.25rem; font-weight: 500; }
-      label { display: block; font-size: 0.9rem; margin-bottom: 4px; color: #555; }
-      select {
-        width: 100%; padding: 6px 8px; font-size: 1rem;
-        border: 1px solid #ced4da; border-radius: 4px; background: #fff;
-      }
-      table { width: 100%; border-collapse: collapse; margin-bottom: 16px; }
-      th, td { padding: 6px 10px; border-top: 1px solid #dee2e6; text-align: left; }
-      thead th { border-bottom: 2px solid #dee2e6; }
-      th.yours, td.yours { color: #6c757d; }
-      tr.ok td { background: #d4edda; }
-      tr.bad td { background: #f8d7da; }
-      tr.current td { background: #fff3cd; font-weight: 600; }
       button {
-        display: block; width: 100%; padding: 8px 12px; margin-bottom: 8px;
-        font-size: 1rem; border-radius: 4px; cursor: pointer;
-        border: 1px solid #007bff; background: #007bff; color: #fff;
+        font: inherit;
+        cursor: pointer;
+        border-radius: 10px;
+        border: 2px solid var(--line);
+        background: #fff;
+        color: var(--ink);
+        padding: 9px 14px;
+        font-weight: 600;
       }
-      button:hover { background: #0069d9; }
-      button.secondary { background: #fff; color: #007bff; }
-      button.secondary:hover { background: #e9f2ff; }
-      button:disabled, button:disabled:hover {
-        cursor: default; opacity: 0.5; background: #fff;
+      button:hover:not(:disabled) { border-color: #b8c1d6; }
+      button:focus-visible { outline: 3px solid #2f6fed; outline-offset: 2px; }
+      button:disabled { opacity: 0.45; cursor: default; }
+      button.primary {
+        background: var(--signal);
+        border-color: var(--signal);
+        color: #fff;
+        box-shadow: 0 3px 0 #a81519;
       }
-      .result { margin-top: 8px; padding: 0; border-radius: 4px; }
-      .result.correct { padding: 10px; background: #d4edda; color: #155724; }
-      .result.incorrect { padding: 10px; background: #f8d7da; color: #721c24; }
+      button.primary:hover:not(:disabled) { background: #c81e24; border-color: #c81e24; }
+      button.primary:active:not(:disabled) { transform: translateY(2px); box-shadow: 0 1px 0 #a81519; }
+
+      .app {
+        display: grid;
+        grid-template-columns: 260px minmax(0, 1fr) 300px;
+        min-height: 100vh;
+      }
+
+      /* ---- Level path ---- */
+      .path {
+        background: var(--night);
+        color: var(--night-ink);
+        padding: 20px 16px;
+        position: sticky;
+        top: 0;
+        height: 100vh;
+        overflow-y: auto;
+      }
+      .brand { font-size: 30px; font-weight: 800; letter-spacing: -0.5px; line-height: 1; }
+      .brand span { color: var(--signal); }
+      .tagline { margin: 6px 0 14px; color: var(--night-muted); font-size: 14px; }
+      .done-total { color: #7ee2b0; font-weight: 700; margin-bottom: 14px; }
+      .track { position: relative; }
+      /* The vertical line through the level dots, filling as levels are solved. */
+      .track::before, #path-progress {
+        content: "";
+        position: absolute;
+        left: 21px;
+        top: 0;
+        width: 4px;
+        border-radius: 2px;
+      }
+      .track::before { bottom: 0; background: var(--night-2); }
+      #path-progress { background: var(--go); transition: height 0.6s ease; }
+      #level-list { list-style: none; margin: 0; padding: 0; position: relative; }
+      .chapter {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin: 14px 0 6px 44px;
+        color: var(--night-muted);
+        font-size: 13px;
+        font-weight: 700;
+      }
+      .chapter img {
+        width: 34px;
+        height: 20px;
+        object-fit: contain;
+        background: #e9ecf6;
+        border-radius: 4px;
+        padding: 2px;
+      }
+      .node {
+        display: grid;
+        grid-template-columns: 34px 1fr;
+        grid-template-rows: auto auto;
+        column-gap: 10px;
+        align-items: center;
+        width: 100%;
+        text-align: left;
+        background: none;
+        border: 0;
+        color: var(--night-ink);
+        padding: 6px 6px 6px 5px;
+        border-radius: 10px;
+        font-weight: 600;
+      }
+      .node:hover:not(:disabled) { background: var(--night-2); }
+      .node .dot {
+        grid-row: span 2;
+        width: 34px;
+        height: 34px;
+        border-radius: 50%;
+        display: grid;
+        place-items: center;
+        background: var(--night-2);
+        border: 3px solid #39456b;
+        font-weight: 800;
+        font-size: 14px;
+        position: relative;
+      }
+      .node .name { font-size: 14px; }
+      .node.done .dot { background: var(--go); border-color: var(--go); color: #fff; }
+      .node.locked { color: #7f89a8; }
+      .node.locked .dot { color: #7f89a8; border-color: #2b3454; }
+      .node.current { background: var(--night-2); }
+      .node.current .dot { border-color: var(--signal); box-shadow: 0 0 0 4px rgba(224, 40, 46, 0.25); }
+      .node.current:not(.done) .dot { animation: pulse 1.6s ease-in-out infinite; }
+      @keyframes pulse {
+        50% { box-shadow: 0 0 0 9px rgba(224, 40, 46, 0); }
+      }
+      .path-foot { margin-top: 20px; }
+      .path-foot button {
+        background: none;
+        color: var(--night-muted);
+        border-color: var(--night-2);
+        font-size: 13px;
+        width: 100%;
+      }
+
+      /* ---- Board ---- */
+      .stage { padding: 20px 24px; }
+      .level-head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: flex-end;
+        justify-content: space-between;
+        gap: 12px;
+        margin-bottom: 14px;
+      }
+      #level-number { color: var(--muted); font-size: 14px; font-weight: 600; margin: 0; }
+      #level-title { margin: 2px 0 4px; font-size: 34px; line-height: 1.05; letter-spacing: -0.5px; }
+      #level-goal { margin: 0; font-size: 18px; max-width: 62ch; }
+      .head-buttons { display: flex; gap: 8px; }
+      #hint {
+        margin: 0 0 12px;
+        padding: 10px 14px;
+        background: var(--step-soft);
+        border-radius: 10px;
+        max-width: 70ch;
+      }
+      #sketch-holder canvas {
+        display: block;
+        /* Scale the 1200x800 board to fit the space and the window height. */
+        width: min(100%, calc((100vh - 190px) * 1.5)) !important;
+        height: auto !important;
+        border-radius: 14px;
+        box-shadow: 0 1px 0 var(--line), 0 8px 24px rgba(27, 32, 54, 0.08);
+        touch-action: none;
+      }
+
+      /* ---- Right panel ---- */
+      .panel {
+        background: var(--panel);
+        border-left: 1px solid var(--line);
+        padding: 20px 18px;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+      .panel h2 { margin: 0; font-size: 18px; }
+      #truth-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+      #truth-table th, #truth-table td { padding: 5px 8px; text-align: center; border-bottom: 1px solid var(--line); }
+      #truth-table th { font-size: 14px; color: var(--muted); }
+      #truth-table .out { font-weight: 800; color: var(--ink); }
+      #truth-table th.out { color: var(--signal); }
+      #truth-table .yours { color: var(--muted); border-left: 2px solid var(--line); }
+      #truth-table tr { transition: background 0.15s; }
+      #truth-table tr.ok td { background: var(--go-soft); }
+      #truth-table tr.bad td { background: var(--bad-soft); }
+      #truth-table tr.current td { background: var(--step-soft); font-weight: 700; }
+      #truth-table tr.ok, #truth-table tr.bad { animation: pop 0.25s ease-out; }
+      @keyframes pop { 40% { transform: scale(1.04); } }
+      .shake { animation: shake 0.45s; }
+      @keyframes shake {
+        20%, 60% { transform: translateX(-6px); }
+        40%, 80% { transform: translateX(6px); }
+      }
       .loop-warning {
-        margin-bottom: 12px; padding: 10px; border-radius: 4px;
-        background: #fff3cd; color: #856404; border: 1px solid #ffe08a;
+        padding: 10px;
+        border-radius: 10px;
+        background: #fff3cd;
+        color: #7a5b00;
+        font-size: 14px;
       }
-      .help { margin-top: 16px; font-size: 0.85rem; color: #555; line-height: 1.5; }
-      .help ul { padding-left: 18px; margin: 4px 0; }
-      #sketch-holder canvas { display: block; }
+      .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+      .actions button { padding: 9px 6px; white-space: nowrap; }
+      .actions .primary { grid-column: span 2; font-size: 18px; padding: 12px; }
+      .result:empty { display: none; }
+      .result { padding: 10px 12px; border-radius: 10px; font-size: 15px; }
+      .result.ok { background: var(--go-soft); color: #11603b; font-weight: 700; }
+      .result.bad { background: var(--bad-soft); color: #8a1c1c; }
+      .help { font-size: 14px; color: var(--muted); }
+      .help summary { cursor: pointer; font-weight: 600; color: var(--ink); }
+      .help ul { padding-left: 18px; margin: 6px 0 0; }
+      #sound { align-self: start; font-size: 14px; padding: 6px 12px; }
+
+      /* ---- Cards ---- */
+      .modal {
+        position: fixed;
+        inset: 0;
+        background: rgba(20, 26, 46, 0.55);
+        display: grid;
+        place-items: center;
+        padding: 16px;
+        z-index: 10;
+        animation: fade 0.2s;
+      }
+      .modal[hidden] { display: none; }
+      @keyframes fade { from { opacity: 0; } }
+      #modal-card {
+        background: #fff;
+        border-radius: 18px;
+        padding: 26px 28px;
+        width: min(480px, 100%);
+        box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+        animation: rise 0.3s cubic-bezier(0.2, 1.4, 0.4, 1);
+      }
+      @keyframes rise { from { transform: translateY(20px) scale(0.96); opacity: 0; } }
+      #modal-card h2 { margin: 0 0 10px; font-size: 28px; line-height: 1.1; }
+      #modal-card p { margin: 0 0 10px; }
+      #modal-card .small { color: var(--muted); font-size: 14px; }
+      #modal-card button { margin-top: 8px; }
+      #modal-card .intro > button { width: 100%; font-size: 18px; padding: 12px; }
+      .badge {
+        display: inline-block;
+        background: var(--night);
+        color: #fff;
+        font-size: 13px;
+        font-weight: 700;
+        padding: 3px 10px;
+        border-radius: 999px;
+      }
+      .gate-intro { display: flex; align-items: center; gap: 18px; margin: 8px 0 14px; }
+      .gate-intro img { width: 150px; background: #eef1f7; border-radius: 12px; padding: 10px; }
+      table.mini { border-collapse: collapse; font-variant-numeric: tabular-nums; }
+      table.mini th, table.mini td { padding: 3px 10px; text-align: center; border-bottom: 1px solid var(--line); }
+      table.mini th { font-size: 13px; color: var(--muted); }
+      table.mini td.on { color: var(--signal); font-weight: 800; }
+      .complete { text-align: center; }
+      .big-tick svg { width: 88px; height: 88px; margin: 0 auto 8px; display: block; }
+      .big-tick circle { fill: var(--go); animation: tick-pop 0.5s 0.2s cubic-bezier(0.2, 1.8, 0.4, 1) both; transform-origin: center; }
+      .big-tick path {
+        fill: none; stroke: #fff; stroke-width: 5; stroke-linecap: round; stroke-linejoin: round;
+        stroke-dasharray: 40; stroke-dashoffset: 40;
+        animation: tick-draw 0.35s 0.5s ease-out forwards;
+      }
+      @keyframes tick-pop { from { transform: scale(0); } }
+      @keyframes tick-draw { to { stroke-dashoffset: 0; } }
+      .unlock { color: var(--go); font-weight: 700; }
+      .buttons { display: flex; gap: 10px; justify-content: center; }
+      .buttons button { flex: 1; }
+      .buttons .primary { font-size: 18px; }
+
+      #confetti { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 20; }
+
+      @media (max-width: 1100px) {
+        .app { grid-template-columns: 220px minmax(0, 1fr); }
+        .panel { grid-column: 2; border-left: 0; border-top: 1px solid var(--line); }
+        #sketch-holder canvas { width: 100% !important; }
+      }
+      @media (max-width: 720px) {
+        .app { grid-template-columns: minmax(0, 1fr); }
+        .path { position: static; height: auto; max-height: 280px; }
+        .panel { grid-column: 1; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        *, *::before, *::after { animation: none !important; transition: none !important; }
+      }
     </style>
     <!-- p5.js 1.1.9 (inlined) -->
     <script>/*! p5.js v1.1.9 July 22, 2020 */
@@ -339,47 +587,72 @@
 </script>
   </head>
   <body>
-    <div class="layout">
-      <div class="sidebar">
-        <label for="task-select">Task</label>
-        <select id="task-select"></select>
+    <div class="app">
+      <nav class="path" aria-label="Levels">
+        <div class="brand">Gat<span>e</span>d</div>
+        <p class="tagline">Learn logic gates, one at a time.</p>
+        <div class="done-total"><span id="done-total">0</span> levels complete</div>
+        <div class="track">
+          <div id="path-progress"></div>
+          <ol id="level-list"></ol>
+        </div>
+        <div class="path-foot">
+          <button type="button" id="reset-progress">Start over</button>
+        </div>
+      </nav>
 
-        <h3 id="task-name" style="margin-top: 16px"></h3>
-        <h4>Desired Outcome:</h4>
-        <table>
-          <thead>
-            <tr>
-              <th>A</th><th>B</th><th>C</th><th>Q</th>
-              <th class="yours" title="Your circuit's output, shown after you check it">Yours</th>
-            </tr>
-          </thead>
-          <tbody id="truth-table-body"></tbody>
+      <main class="stage">
+        <div class="level-head">
+          <div>
+            <p id="level-number"></p>
+            <h1 id="level-title"></h1>
+            <p id="level-goal"></p>
+          </div>
+          <div class="head-buttons">
+            <button type="button" id="intro-btn">Intro</button>
+            <button type="button" id="hint-btn">Show hint</button>
+          </div>
+        </div>
+        <p id="hint" hidden></p>
+        <div id="sketch-holder"></div>
+      </main>
+
+      <aside class="panel">
+        <h2>Truth table</h2>
+        <table id="truth-table">
+          <thead id="tt-head"></thead>
+          <tbody id="tt-body"></tbody>
         </table>
-
         <div id="loop-warning" class="loop-warning" hidden>
           Your circuit has a loop (shown in orange), so it can't be evaluated.
           Remove one of the orange wires to fix it.
         </div>
-        <button type="button" id="submit">Submit</button>
-        <button type="button" id="evaluate" class="secondary">Evaluate</button>
-        <button type="button" id="undo" class="secondary" disabled title="Undo the last change (Ctrl+Z)">Undo</button>
-        <button type="button" id="reset" class="secondary">Clear circuit</button>
-        <div id="result" class="result"></div>
-
-        <div class="help">
-          <strong>How to use</strong>
-          <ul>
-            <li>Drag a gate from the tray at the bottom onto the board.</li>
-            <li>Drag from an output (right-hand circle) to an input to connect them. An output can feed several inputs.</li>
-            <li>Click the A, B and C switches to set the inputs; wires carrying a 1 are red.</li>
-            <li>Evaluate steps through every input combination for you.</li>
-            <li>Hover over a gate or wire and press Delete or Backspace to remove it.</li>
-            <li>Undo (or Ctrl+Z) reverses your last change.</li>
-          </ul>
+        <div class="actions">
+          <button type="button" id="check" class="primary">Check</button>
+          <button type="button" id="evaluate">Step through</button>
+          <button type="button" id="undo" disabled title="Undo the last change (Ctrl+Z)">Undo</button>
+          <button type="button" id="reset">Clear board</button>
         </div>
-      </div>
-      <div id="sketch-holder"></div>
+        <div id="result" class="result" role="status"></div>
+        <details class="help">
+          <summary>How to play</summary>
+          <ul>
+            <li>Drag gates from the tray onto the board. Drag one back to the tray to remove it.</li>
+            <li>Drag from an output circle (on the right of a gate or input) to an input circle to wire them. Outputs can feed several wires.</li>
+            <li>Click the input switches to try values: wires carrying a 1 glow red.</li>
+            <li>Hover over a gate or wire and press Delete or Backspace to remove it. Ctrl+Z undoes.</li>
+            <li>Check runs every row of the truth table. Step through shows each row on the wires.</li>
+          </ul>
+        </details>
+        <button type="button" id="sound" aria-pressed="true">Sound: on</button>
+      </aside>
     </div>
+
+    <div id="modal" class="modal" hidden>
+      <div id="modal-card" role="dialog" aria-modal="true"></div>
+    </div>
+    <canvas id="confetti" hidden></canvas>
+
     <script>
       const GATE_IMAGES = {"and":"data:image/png;base64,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","not":"data:image/png;base64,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","or":"data:image/png;base64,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","xor":"data:image/png;base64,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"};
 
@@ -538,8 +811,10 @@ class InputOutput extends ConnectionPoint {
       fill(30);
       text(isOn ? "1" : "0", b.x + b.w / 2, b.y + b.h + 12);
     } else {
+      // Longer labels such as "Carry" are set smaller to fit the board.
+      textSize(this.label.length > 1 ? 24 : 32);
       fill(isOn ? color(220, 40, 40) : 30);
-      text(this.label, this.pos.x + 15, this.pos.y + 10);
+      text(this.label, this.pos.x + 15, this.pos.y + (this.label.length > 1 ? 8 : 10));
     }
     pop();
   }
@@ -726,173 +1001,918 @@ class Connection {
   }
 }
 
-// ---- tasks.js ----
-// The first three tasks are from the original project's db/addTasks.js. Each truth table is built
-// from its expression, in the nested-object format the editor expects:
-// data[A][B][C] -> Q.
-const TASKS = [
-  { name: "A and (B or C)", fn: (A, B, C) => A && (B || C) },
-  { name: "A or (B and not C)", fn: (A, B, C) => A || (B && !C) },
-  { name: "(not A) and B and C", fn: (A, B, C) => !A && B && C },
-  { name: "A xor B xor C", fn: (A, B, C) => A !== B !== C },
-  { name: "(A and B) or (not A and C)", fn: (A, B, C) => (A && B) || (!A && C) },
-  { name: "(A and B) or (B and C) or (A and C)", fn: (A, B, C) => (A && B) || (B && C) || (A && C) },
-].map(({ name, fn }) => {
-  const data = {};
-  for (const A of [false, true]) {
-    data[A] = {};
-    for (const B of [false, true]) {
-      data[A][B] = {};
-      for (const C of [false, true]) data[A][B][C] = fn(A, B, C);
+// ---- levels.js ----
+// The campaign. Levels unlock in order; each one may introduce a new gate.
+//
+//   gates:   gate types available in the tray
+//   inputs:  input labels, top to bottom
+//   outputs: output label -> function of the inputs, top to bottom
+//   newGate: shows that gate's intro card before the level
+//   intro:   intro card text for levels that don't introduce a gate
+
+const GATE_INFO = {
+  not: {
+    name: "NOT",
+    summary: "flips its input. 1 becomes 0, and 0 becomes 1.",
+    inputs: 1,
+    fn: (a) => !a,
+  },
+  and: {
+    name: "AND",
+    summary: "outputs 1 only when both of its inputs are 1.",
+    inputs: 2,
+    fn: (a, b) => a && b,
+  },
+  or: {
+    name: "OR",
+    summary: "outputs 1 when either input is 1, or both.",
+    inputs: 2,
+    fn: (a, b) => a || b,
+  },
+  xor: {
+    name: "XOR",
+    summary:
+      "means \"exclusive or\": it outputs 1 when its inputs are different, but not when both are 1.",
+    inputs: 2,
+    fn: (a, b) => a !== b,
+  },
+};
+
+const LEVELS = [
+  {
+    id: "wire",
+    chapter: "Getting started",
+    title: "Wire it up",
+    goal: "Make Q copy A: on when A is on, off when A is off.",
+    gates: [],
+    inputs: ["A"],
+    outputs: { Q: ({ A }) => A },
+    intro: {
+      heading: "Welcome to Gated",
+      body: [
+        "Computers are built from tiny switches called logic gates. In these levels you'll learn each gate, then combine them into real circuits.",
+        "Every level has inputs on the left (like A) and an output on the right (Q). Click an input's switch to turn it on: wires carrying a 1 glow red.",
+        "Your job is to wire up a circuit so the output matches the truth table. Start simple: drag from the circle next to A to the circle next to Q.",
+      ],
+    },
+    hint: "Press on the small circle to the right of A, drag to the circle to the left of Q, and let go.",
+  },
+  {
+    id: "not",
+    chapter: "NOT",
+    title: "Opposite day",
+    goal: "Make Q the opposite of A.",
+    gates: ["not"],
+    inputs: ["A"],
+    outputs: { Q: ({ A }) => !A },
+    newGate: "not",
+    hint: "Drag a NOT gate from the tray onto the board. Wire A into its left side, and its right side into Q.",
+  },
+  {
+    id: "and",
+    chapter: "AND",
+    title: "Both at once",
+    goal: "Q should be on only when A and B are both on.",
+    gates: ["not", "and"],
+    inputs: ["A", "B"],
+    outputs: { Q: ({ A, B }) => A && B },
+    newGate: "and",
+    hint: "One AND gate does it: A and B into its two inputs, its output into Q.",
+  },
+  {
+    id: "and-not",
+    chapter: "AND",
+    title: "Picky",
+    goal: "Q should be on when A is on and B is off.",
+    gates: ["not", "and"],
+    inputs: ["A", "B"],
+    outputs: { Q: ({ A, B }) => A && !B },
+    hint: "AND needs both inputs to be 1. Flip B with a NOT gate before it reaches the AND.",
+  },
+  {
+    id: "and3",
+    chapter: "AND",
+    title: "Three's company",
+    goal: "Q should be on only when A, B and C are all on.",
+    gates: ["not", "and"],
+    inputs: ["A", "B", "C"],
+    outputs: { Q: ({ A, B, C }) => A && B && C },
+    hint: "A gate only has two inputs. AND two of them together, then AND that result with the third.",
+  },
+  {
+    id: "or",
+    chapter: "OR",
+    title: "Either will do",
+    goal: "Q should be on when A is on, B is on, or both.",
+    gates: ["not", "and", "or"],
+    inputs: ["A", "B"],
+    outputs: { Q: ({ A, B }) => A || B },
+    newGate: "or",
+    hint: "A single OR gate.",
+  },
+  {
+    id: "a-and-b-or-c",
+    chapter: "OR",
+    title: "A and (B or C)",
+    goal: "Q should be on when A is on, and at least one of B or C is on.",
+    gates: ["not", "and", "or"],
+    inputs: ["A", "B", "C"],
+    outputs: { Q: ({ A, B, C }) => A && (B || C) },
+    hint: "Work from the brackets out: OR B and C first, then AND the result with A.",
+  },
+  {
+    id: "a-or-b-and-not-c",
+    chapter: "OR",
+    title: "A or (B and not C)",
+    goal: "Q should be on when A is on, or when B is on and C is off.",
+    gates: ["not", "and", "or"],
+    inputs: ["A", "B", "C"],
+    outputs: { Q: ({ A, B, C }) => A || (B && !C) },
+    hint: "Build \"B and not C\" first (a NOT and an AND), then OR it with A.",
+  },
+  {
+    id: "nor",
+    chapter: "OR",
+    title: "Neither",
+    goal: "Q should be on only when neither A nor B is on. This is called NOR.",
+    gates: ["not", "and", "or"],
+    inputs: ["A", "B"],
+    outputs: { Q: ({ A, B }) => !(A || B) },
+    hint: "NOR is \"not OR\": put a NOT after an OR.",
+  },
+  {
+    id: "nand",
+    chapter: "OR",
+    title: "Not both",
+    goal: "Q should be on unless A and B are both on. This is called NAND.",
+    gates: ["not", "and", "or"],
+    inputs: ["A", "B"],
+    outputs: { Q: ({ A, B }) => !(A && B) },
+    hint: "NAND is \"not AND\": put a NOT after an AND.",
+  },
+  {
+    id: "xor",
+    chapter: "XOR",
+    title: "One or the other",
+    goal: "Q should be on when A and B are different.",
+    gates: ["not", "and", "or", "xor"],
+    inputs: ["A", "B"],
+    outputs: { Q: ({ A, B }) => A !== B },
+    newGate: "xor",
+    hint: "This is exactly what the XOR gate does.",
+  },
+  {
+    id: "xor-scratch",
+    chapter: "XOR",
+    title: "XOR from scratch",
+    goal: "Same truth table as XOR, but the XOR gate is off limits.",
+    gates: ["not", "and", "or"],
+    inputs: ["A", "B"],
+    outputs: { Q: ({ A, B }) => A !== B },
+    intro: {
+      heading: "No XOR allowed",
+      body: [
+        "Every gate can be built from simpler ones. Rebuild XOR using only NOT, AND and OR.",
+        "Think about it in words: Q is on when A or B is on, but not when both are.",
+      ],
+    },
+    hint: "\"A or B\" AND \"not (A and B)\". That's an OR, an AND, a NOT, and an AND to combine them.",
+  },
+  {
+    id: "parity",
+    chapter: "XOR",
+    title: "Odd one out",
+    goal: "Q should be on when an odd number of A, B and C are on.",
+    gates: ["not", "and", "or", "xor"],
+    inputs: ["A", "B", "C"],
+    outputs: { Q: ({ A, B, C }) => A !== B !== C },
+    hint: "XOR two of them, then XOR that with the third.",
+  },
+  {
+    id: "selector",
+    chapter: "Putting it together",
+    title: "The selector",
+    goal: "A chooses: when A is on, Q copies B. When A is off, Q copies C.",
+    gates: ["not", "and", "or", "xor"],
+    inputs: ["A", "B", "C"],
+    outputs: { Q: ({ A, B, C }) => (A && B) || (!A && C) },
+    intro: {
+      heading: "One output, many wires",
+      body: [
+        "An output can feed as many wires as you like: drag from the same circle again.",
+        "This circuit is a selector (or multiplexer). Computers use them everywhere to choose which signal goes where.",
+      ],
+    },
+    hint: "Build \"A and B\" and \"not A and C\", then OR them together. A needs two wires.",
+  },
+  {
+    id: "majority",
+    chapter: "Putting it together",
+    title: "Majority vote",
+    goal: "Q should be on when at least two of A, B and C are on.",
+    gates: ["not", "and", "or", "xor"],
+    inputs: ["A", "B", "C"],
+    outputs: { Q: ({ A, B, C }) => (A && B) || (B && C) || (A && C) },
+    hint: "Either A and B are both on, or C is on along with at least one of A or B.",
+  },
+  {
+    id: "half-adder",
+    chapter: "Putting it together",
+    title: "Half adder",
+    goal: "Add A and B in binary: Sum is the ones digit and Carry is the twos digit.",
+    gates: ["not", "and", "or", "xor"],
+    inputs: ["A", "B"],
+    outputs: {
+      Sum: ({ A, B }) => A !== B,
+      Carry: ({ A, B }) => A && B,
+    },
+    intro: {
+      heading: "Your computer can add",
+      body: [
+        "In binary, 0 + 0 = 0, 0 + 1 = 1, and 1 + 1 = 10 (that's two): a 0 with a 1 carried.",
+        "This level has two outputs. Build a circuit for each. Chain enough of these together and you get the adder inside every processor.",
+      ],
+    },
+    hint: "Sum is 1 when exactly one input is 1. Carry is 1 only when both are.",
+  },
+];
+
+// Every combination of a level's inputs, first input as the most significant
+// bit, with the outputs it expects: [{ inputs: {A, B}, expected: {Q} }].
+function truthTable(level) {
+  const n = level.inputs.length;
+  const rows = [];
+  for (let i = 0; i < 1 << n; i++) {
+    const inputs = {};
+    level.inputs.forEach((label, j) => {
+      inputs[label] = !!(i & (1 << (n - 1 - j)));
+    });
+    const expected = {};
+    for (const [label, fn] of Object.entries(level.outputs)) {
+      expected[label] = !!fn(inputs);
     }
+    rows.push({ inputs, expected });
   }
-  return { name, data };
-});
+  return rows;
+}
 
-// ---- ui.js ----
-// Page UI around the canvas: task picker, desired-outcome table and results.
-// Replaces the server-rendered parts of the original views/circuitEditor.ejs.
-let currentTaskIndex = 0;
+// ---- game.js ----
+// The game around the editor: the level path, intro cards, checking with
+// sound and confetti, and saved progress.
 
-function getCurrentTask() {
-  return TASKS[currentTaskIndex];
+const storageKey = "gated-progress-v1";
+const reduceMotion =
+  window.matchMedia &&
+  window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+let progress = loadProgress();
+let levelIndex = 0;
+let checking = false;
+
+function $(id) {
+  return document.getElementById(id);
 }
 
 function bit(v) {
   return v ? "1" : "0";
 }
 
-function renderTask() {
-  const task = getCurrentTask();
-  document.getElementById("task-name").textContent = task.name;
+// ---- Saved progress (one browser only; works without storage too) ----
 
-  const tbody = document.getElementById("truth-table-body");
-  tbody.innerHTML = "";
-  for (let i = 0; i < 1 << 3; i++) {
-    const inputs = [!!(i & (1 << 2)), !!(i & (1 << 1)), !!(i & 1)];
-    const Q = task.data[inputs[0]][inputs[1]][inputs[2]];
-    const tr = document.createElement("tr");
-    tr.dataset.row = i;
-    for (const v of [...inputs, Q]) {
-      const td = document.createElement("td");
-      td.textContent = bit(v);
-      tr.appendChild(td);
-    }
-    const yours = document.createElement("td");
-    yours.className = "yours";
-    tr.appendChild(yours);
-    tbody.appendChild(tr);
+function loadProgress() {
+  const fresh = { done: {}, seenIntro: {}, current: LEVELS[0].id, muted: false };
+  try {
+    const saved = JSON.parse(localStorage.getItem(storageKey));
+    return saved ? { ...fresh, ...saved } : fresh;
+  } catch (e) {
+    return fresh;
   }
-  clearResult();
 }
 
+function saveProgress() {
+  try {
+    localStorage.setItem(storageKey, JSON.stringify(progress));
+  } catch (e) {
+    // Storage unavailable (private browsing etc.): progress lasts this visit.
+  }
+}
+
+function isDone(level) {
+  return !!progress.done[level.id];
+}
+
+function isUnlocked(index) {
+  return index === 0 || isDone(LEVELS[index - 1]);
+}
+
+// ---- Sound effects (Web Audio, no files) ----
+
+let audio;
+function audioContext() {
+  if (!audio) {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return null;
+    audio = new Ctx();
+  }
+  if (audio.state === "suspended") audio.resume();
+  return audio;
+}
+
+function tone(freq, opts = {}) {
+  if (progress.muted) return;
+  const a = audioContext();
+  if (!a) return;
+  const { start = 0, dur = 0.15, type = "sine", vol = 0.15, slideTo } = opts;
+  const t = a.currentTime + start;
+  const osc = a.createOscillator();
+  const gain = a.createGain();
+  osc.type = type;
+  osc.frequency.setValueAtTime(freq, t);
+  if (slideTo) osc.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
+  gain.gain.setValueAtTime(0.0001, t);
+  gain.gain.exponentialRampToValueAtTime(vol, t + 0.01);
+  gain.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  osc.connect(gain);
+  gain.connect(a.destination);
+  osc.start(t);
+  osc.stop(t + dur + 0.05);
+}
+
+// Rising notes for each correct truth-table row (C major pentatonic).
+const rowNotes = [523.3, 587.3, 659.3, 784, 880, 1046.5, 1174.7, 1318.5];
+
+const sfx = {
+  pickUp: () => tone(520, { dur: 0.06, type: "triangle", vol: 0.1 }),
+  place: () => tone(330, { dur: 0.1, type: "triangle", vol: 0.16, slideTo: 250 }),
+  connect: () => {
+    tone(660, { dur: 0.08, vol: 0.13 });
+    tone(990, { start: 0.05, dur: 0.12, vol: 0.1 });
+  },
+  remove: () =>
+    tone(320, { dur: 0.16, type: "sawtooth", vol: 0.05, slideTo: 110 }),
+  toggle: (on) => tone(on ? 880 : 440, { dur: 0.07, type: "square", vol: 0.05 }),
+  undo: () => tone(520, { dur: 0.12, type: "triangle", vol: 0.12, slideTo: 340 }),
+  row: (i, ok) =>
+    ok
+      ? tone(rowNotes[i % rowNotes.length], { dur: 0.14, type: "triangle", vol: 0.15 })
+      : tone(140, { dur: 0.16, type: "sawtooth", vol: 0.07 }),
+  wrong: () => {
+    tone(233, { dur: 0.16, type: "square", vol: 0.06 });
+    tone(175, { start: 0.14, dur: 0.32, type: "square", vol: 0.06 });
+  },
+  win: () => {
+    [523.3, 659.3, 784, 1046.5].forEach((f, i) =>
+      tone(f, { start: i * 0.09, dur: 0.4, type: "triangle", vol: 0.16 })
+    );
+    [1568, 2093, 2637].forEach((f, i) =>
+      tone(f, { start: 0.45 + i * 0.06, dur: 0.3, vol: 0.05 })
+    );
+  },
+  tick: () => {
+    tone(1318.5, { dur: 0.45, vol: 0.13 });
+    tone(2637, { dur: 0.3, vol: 0.04 });
+  },
+  open: () => tone(392, { dur: 0.12, type: "triangle", vol: 0.08, slideTo: 523 }),
+};
+
+// ---- Level path (left sidebar) ----
+
+const lockIcon =
+  '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M7 10V7a5 5 0 0 1 10 0v3h1a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1h1zm2 0h6V7a3 3 0 0 0-6 0v3z"/></svg>';
+
+
+
+function renderPath() {
+  const list = $("level-list");
+  list.innerHTML = "";
+  let chapter;
+
+  LEVELS.forEach((level, i) => {
+    if (level.chapter !== chapter) {
+      chapter = level.chapter;
+      const head = document.createElement("li");
+      head.className = "chapter";
+      const gate = LEVELS.find((l) => l.chapter === chapter && l.newGate);
+      if (gate) {
+        const img = document.createElement("img");
+        img.src = GATE_IMAGES[gate.newGate];
+        img.alt = "";
+        head.appendChild(img);
+      }
+      const span = document.createElement("span");
+      span.textContent = chapter;
+      head.appendChild(span);
+      list.appendChild(head);
+    }
+
+    const unlocked = isUnlocked(i);
+    const done = isDone(level);
+    const li = document.createElement("li");
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className =
+      "node" +
+      (done ? " done" : "") +
+      (!unlocked ? " locked" : "") +
+      (i === levelIndex ? " current" : "");
+    btn.disabled = !unlocked;
+    btn.dataset.index = i;
+
+    const dot = document.createElement("span");
+    dot.className = "dot";
+    if (unlocked) dot.textContent = i + 1;
+    else dot.innerHTML = lockIcon;
+
+    const name = document.createElement("span");
+    name.className = "name";
+    name.textContent = level.title;
+
+    if (done) btn.setAttribute("aria-label", `${level.title}, complete`);
+
+    btn.append(dot, name);
+    btn.addEventListener("click", () => openLevel(i));
+    li.appendChild(btn);
+    list.appendChild(li);
+  });
+
+  const solved = LEVELS.filter(isDone).length;
+  $("done-total").textContent = `${solved} of ${LEVELS.length}`;
+  $("path-progress").style.height = `${(solved / LEVELS.length) * 100}%`;
+}
+
+// ---- Loading a level ----
+
+function openLevel(i, { showIntro = true } = {}) {
+  if (!isUnlocked(i) || checking) return;
+  levelIndex = i;
+  const level = LEVELS[i];
+  progress.current = level.id;
+  saveProgress();
+
+  loadLevel(level);
+  renderPath();
+
+  $("level-number").textContent = `Level ${i + 1} of ${LEVELS.length} · ${level.chapter}`;
+  $("level-title").textContent = level.title;
+  $("level-goal").textContent = level.goal;
+  $("hint").hidden = true;
+  $("hint").textContent = level.hint;
+  $("hint-btn").textContent = "Show hint";
+  $("intro-btn").hidden = !(level.intro || level.newGate);
+  renderTruthTable(level);
+  clearResult();
+
+  const current = document.querySelector(".node.current");
+  if (current) current.scrollIntoView({ block: "nearest" });
+
+  if (showIntro && (level.intro || level.newGate) && !progress.seenIntro[level.id]) {
+    showIntroCard(level);
+  }
+}
+
+function renderTruthTable(level) {
+  const outputs = Object.keys(level.outputs);
+  const head = $("tt-head");
+  head.innerHTML = "";
+  const tr = document.createElement("tr");
+  [...level.inputs, ...outputs].forEach((label, i) => {
+    const th = document.createElement("th");
+    th.textContent = label;
+    if (i >= level.inputs.length) th.className = "out";
+    tr.appendChild(th);
+  });
+  const yours = document.createElement("th");
+  yours.className = "yours";
+  yours.textContent = "Yours";
+  yours.title = "Your circuit's output, filled in when you check it";
+  tr.appendChild(yours);
+  head.appendChild(tr);
+
+  const body = $("tt-body");
+  body.innerHTML = "";
+  truthTable(level).forEach((row) => {
+    const tr = document.createElement("tr");
+    level.inputs.forEach((label) => {
+      const td = document.createElement("td");
+      td.textContent = bit(row.inputs[label]);
+      tr.appendChild(td);
+    });
+    outputs.forEach((label) => {
+      const td = document.createElement("td");
+      td.className = "out";
+      td.textContent = bit(row.expected[label]);
+      tr.appendChild(td);
+    });
+    const td = document.createElement("td");
+    td.className = "yours";
+    tr.appendChild(td);
+    body.appendChild(tr);
+  });
+}
+
+// ---- Feedback the editor calls ----
+
 function clearResult() {
-  document.getElementById("result").className = "result";
-  document.getElementById("result").textContent = "";
-  document.querySelectorAll("#truth-table-body tr").forEach((tr) => {
+  if (checking) return;
+  $("result").className = "result";
+  $("result").textContent = "";
+  document.querySelectorAll("#tt-body tr").forEach((tr) => {
     tr.classList.remove("ok", "bad", "current");
     tr.querySelector(".yours").textContent = "";
   });
 }
 
-function showResult(isCorrect, rows) {
-  const result = document.getElementById("result");
-  result.className = "result " + (isCorrect ? "correct" : "incorrect");
-  result.textContent = isCorrect
-    ? "Correct! Your circuit matches the truth table."
-    : "Not quite. Rows highlighted in red don't match.";
-
-  const trs = document.querySelectorAll("#truth-table-body tr");
-  rows.forEach((row, i) => {
-    trs[i].querySelector(".yours").textContent = bit(row.Q);
-    trs[i].classList.toggle("ok", row.Q == row.dQ);
-    trs[i].classList.toggle("bad", row.Q != row.dQ);
-  });
-}
-
-// Highlights the truth-table row the Evaluate button is currently showing and
-// fills in the circuit's output for it.
-function showEvaluationStep(rowIndex, Q) {
-  document.querySelectorAll("#truth-table-body tr").forEach((tr, i) => {
-    tr.classList.toggle("current", i === rowIndex);
-    if (i === rowIndex) tr.querySelector(".yours").textContent = bit(Q);
-  });
-}
-
-function setEvaluating(isEvaluating) {
-  document.getElementById("evaluate").textContent = isEvaluating
-    ? "Stop"
-    : "Evaluate";
-  if (!isEvaluating) {
-    document
-      .querySelectorAll("#truth-table-body tr")
-      .forEach((tr) => tr.classList.remove("current"));
-  }
-}
-
-// Shown while the circuit contains a loop. Called every frame, so it only
-// touches the page when the state changes.
 let loopWarningShown = false;
 function setLoopWarning(hasLoop) {
   if (hasLoop === loopWarningShown) return;
   loopWarningShown = hasLoop;
-  document.getElementById("loop-warning").hidden = !hasLoop;
+  $("loop-warning").hidden = !hasLoop;
 }
 
 function showLoopError() {
-  const result = document.getElementById("result");
-  result.className = "result incorrect";
-  result.textContent =
-    "Can't check this circuit: it contains a loop (the orange wires). " +
-    "Remove a wire from the loop and try again.";
+  showMessage(
+    "bad",
+    "Can't check this circuit: it contains a loop (the orange wires). Remove a wire from the loop and try again."
+  );
+  sfx.wrong();
+}
+
+function showMessage(kind, text) {
+  $("result").className = "result " + kind;
+  $("result").textContent = text;
 }
 
 function setUndoAvailable(isAvailable) {
-  document.getElementById("undo").disabled = !isAvailable;
+  $("undo").disabled = !isAvailable;
 }
+
+function setEvaluating(isEvaluating) {
+  $("evaluate").textContent = isEvaluating ? "Stop" : "Step through";
+  if (!isEvaluating) {
+    document
+      .querySelectorAll("#tt-body tr")
+      .forEach((tr) => tr.classList.remove("current"));
+  }
+}
+
+function outputsText(outputs) {
+  return Object.values(outputs).map(bit).join(" ");
+}
+
+// Step through: highlight the row being shown and fill in the circuit's output.
+function showStep(rowIndex, actual) {
+  document.querySelectorAll("#tt-body tr").forEach((tr, i) => {
+    tr.classList.toggle("current", i === rowIndex);
+    if (i === rowIndex) tr.querySelector(".yours").textContent = outputsText(actual);
+  });
+  sfx.toggle(true);
+}
+
+// Check: sweep down the table marking each row, then celebrate or explain.
+function showCheck(rows) {
+  if (checking) return;
+  clearResult();
+  checking = true;
+  setButtonsBusy(true);
+
+  const trs = document.querySelectorAll("#tt-body tr");
+  const delay = reduceMotion ? 0 : Math.max(90, 900 / rows.length);
+  let correct = 0;
+
+  rows.forEach((row, i) => {
+    setTimeout(() => {
+      const ok = Object.keys(row.expected).every(
+        (label) => row.expected[label] === row.actual[label]
+      );
+      if (ok) correct++;
+      trs[i].querySelector(".yours").textContent = outputsText(row.actual);
+      trs[i].classList.add(ok ? "ok" : "bad");
+      sfx.row(i, ok);
+
+      if (i === rows.length - 1) {
+        setTimeout(() => {
+          checking = false;
+          setButtonsBusy(false);
+          if (correct === rows.length) levelComplete();
+          else levelFailed(correct, rows.length);
+        }, delay + 150);
+      }
+    }, i * delay);
+  });
+}
+
+function setButtonsBusy(busy) {
+  ["check", "evaluate", "reset"].forEach((id) => ($(id).disabled = busy));
+}
+
+function levelFailed(correct, total) {
+  sfx.wrong();
+  showMessage(
+    "bad",
+    correct === 0
+      ? "Not yet: none of the rows match. Flip the switches to see what your circuit does."
+      : `So close: ${correct} of ${total} rows match. The red rows don't.`
+  );
+  const table = $("truth-table");
+  table.classList.remove("shake");
+  void table.offsetWidth; // restart the animation
+  table.classList.add("shake");
+}
+
+function levelComplete() {
+  const level = LEVELS[levelIndex];
+  const firstSolve = !isDone(level);
+  progress.done[level.id] = true;
+  saveProgress();
+  renderPath();
+
+  showMessage("ok", "Correct! Every row matches.");
+  sfx.win();
+  confetti();
+
+  setTimeout(() => showCompleteCard(level, firstSolve), reduceMotion ? 0 : 650);
+}
+
+// ---- Cards (intro and level complete) ----
+
+function isModalOpen() {
+  return !$("modal").hidden;
+}
+
+function openModal(card, onPrimary) {
+  const modal = $("modal");
+  const box = $("modal-card");
+  box.innerHTML = "";
+  box.appendChild(card);
+  modal.hidden = false;
+  modal.onkeydown = (e) => {
+    if (e.key === "Enter" || e.key === "Escape") {
+      e.preventDefault();
+      onPrimary();
+    }
+  };
+  const primary = box.querySelector(".primary");
+  if (primary) primary.focus();
+}
+
+function closeModal() {
+  $("modal").hidden = true;
+}
+
+function el(tag, className, text) {
+  const e = document.createElement(tag);
+  if (className) e.className = className;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+function gateTruthTable(type) {
+  const info = GATE_INFO[type];
+  const table = el("table", "mini");
+  const head = el("tr");
+  const labels = info.inputs === 1 ? ["In"] : ["In 1", "In 2"];
+  [...labels, "Out"].forEach((l) => head.appendChild(el("th", "", l)));
+  table.appendChild(head);
+  const combos = info.inputs === 1 ? [[false], [true]] : [[false, false], [false, true], [true, false], [true, true]];
+  combos.forEach((ins) => {
+    const tr = el("tr");
+    ins.forEach((v) => tr.appendChild(el("td", "", bit(v))));
+    const out = info.fn(...ins);
+    tr.appendChild(el("td", out ? "on" : "", bit(out)));
+    table.appendChild(tr);
+  });
+  return table;
+}
+
+function showIntroCard(level) {
+  const card = el("div", "intro");
+  const done = () => {
+    progress.seenIntro[level.id] = true;
+    saveProgress();
+    closeModal();
+  };
+
+  if (level.newGate) {
+    const info = GATE_INFO[level.newGate];
+    card.appendChild(el("p", "badge", "New gate unlocked"));
+    card.appendChild(el("h2", "", `Meet the ${info.name} gate`));
+    const row = el("div", "gate-intro");
+    const img = el("img");
+    img.src = GATE_IMAGES[level.newGate];
+    img.alt = `${info.name} gate symbol`;
+    row.appendChild(img);
+    row.appendChild(gateTruthTable(level.newGate));
+    card.appendChild(row);
+    card.appendChild(el("p", "", `The ${info.name} gate ${info.summary}`));
+    card.appendChild(
+      el("p", "small", "Inputs go in on the left, the output comes out on the right.")
+    );
+  } else {
+    card.appendChild(el("h2", "", level.intro.heading));
+    level.intro.body.forEach((text) => card.appendChild(el("p", "", text)));
+  }
+
+  const go = el("button", "primary", "Let's go");
+  go.type = "button";
+  go.addEventListener("click", done);
+  card.appendChild(go);
+  sfx.open();
+  openModal(card, done);
+}
+
+function showCompleteCard(level, firstSolve) {
+  const isLast = levelIndex === LEVELS.length - 1;
+  const card = el("div", "complete");
+
+  // A big green tick that pops in.
+  const tick = el("div", "big-tick");
+  tick.innerHTML =
+    '<svg viewBox="0 0 52 52" aria-hidden="true"><circle cx="26" cy="26" r="24"/><path d="M15 27l7 7 15-16"/></svg>';
+  card.appendChild(tick);
+  setTimeout(sfx.tick, reduceMotion ? 0 : 350);
+
+  card.appendChild(el("h2", "", isLast ? "You finished Gated!" : praise()));
+  card.appendChild(el("p", "", `Level ${levelIndex + 1}, ${level.title}, is complete.`));
+
+  if (isLast) {
+    card.appendChild(
+      el(
+        "p",
+        "small",
+        "You've built a half adder, the starting point of every computer's arithmetic."
+      )
+    );
+  } else if (firstSolve && LEVELS[levelIndex + 1].newGate) {
+    card.appendChild(
+      el("p", "unlock", `Unlocked: the ${GATE_INFO[LEVELS[levelIndex + 1].newGate].name} gate`)
+    );
+  }
+
+  const buttons = el("div", "buttons");
+  const replay = el("button", "", "Replay level");
+  replay.type = "button";
+  replay.addEventListener("click", () => {
+    closeModal();
+    openLevel(levelIndex, { showIntro: false });
+  });
+  const next = el("button", "primary", isLast ? "Back to level 1" : "Next level");
+  next.type = "button";
+  const goNext = () => {
+    closeModal();
+    openLevel(isLast ? 0 : levelIndex + 1);
+  };
+  next.addEventListener("click", goNext);
+  buttons.append(replay, next);
+  card.appendChild(buttons);
+  openModal(card, goNext);
+}
+
+const praises = ["Nice work!", "Great job!", "Nailed it!", "Brilliant!", "Spot on!"];
+function praise() {
+  return praises[Math.floor(Math.random() * praises.length)];
+}
+
+// ---- Confetti ----
+
+function confetti() {
+  if (reduceMotion) return;
+  const cvs = $("confetti");
+  const ctx = cvs.getContext("2d");
+  const dpr = window.devicePixelRatio || 1;
+  cvs.width = innerWidth * dpr;
+  cvs.height = innerHeight * dpr;
+  ctx.scale(dpr, dpr);
+  cvs.hidden = false;
+
+  const colours = ["#e0282e", "#f5b301", "#22a06b", "#2f6fed", "#ff7ab6"];
+  const pieces = Array.from({ length: 160 }, () => ({
+    x: innerWidth / 2 + (Math.random() - 0.5) * 200,
+    y: innerHeight * 0.45,
+    vx: (Math.random() - 0.5) * 18,
+    vy: -Math.random() * 16 - 6,
+    size: 6 + Math.random() * 6,
+    spin: Math.random() * Math.PI,
+    vspin: (Math.random() - 0.5) * 0.4,
+    colour: colours[Math.floor(Math.random() * colours.length)],
+  }));
+
+  const start = performance.now();
+  function frame(now) {
+    const t = now - start;
+    ctx.clearRect(0, 0, innerWidth, innerHeight);
+    pieces.forEach((p) => {
+      p.vy += 0.45;
+      p.vx *= 0.99;
+      p.x += p.vx;
+      p.y += p.vy;
+      p.spin += p.vspin;
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.rotate(p.spin);
+      ctx.globalAlpha = Math.max(0, 1 - t / 2600);
+      ctx.fillStyle = p.colour;
+      ctx.fillRect(-p.size / 2, -p.size / 4, p.size, p.size / 2);
+      ctx.restore();
+    });
+    if (t < 2600) requestAnimationFrame(frame);
+    else cvs.hidden = true;
+  }
+  requestAnimationFrame(frame);
+}
+
+// ---- Start-up ----
+
+function updateSoundButton() {
+  $("sound").textContent = progress.muted ? "Sound: off" : "Sound: on";
+  $("sound").setAttribute("aria-pressed", String(!progress.muted));
+}
+
+// Called by the editor once its canvas exists.
+function onEditorReady() {
+  const saved = LEVELS.findIndex((l) => l.id === progress.current);
+  let start = saved >= 0 && isUnlocked(saved) ? saved : 0;
+  openLevel(start);
+}
+
+window.addEventListener("DOMContentLoaded", () => {
+  $("check").addEventListener("click", checkCircuit);
+  $("evaluate").addEventListener("click", runEvaluation);
+  $("undo").addEventListener("click", undo);
+  $("reset").addEventListener("click", resetCircuit);
+  $("hint-btn").addEventListener("click", () => {
+    const hint = $("hint");
+    hint.hidden = !hint.hidden;
+    $("hint-btn").textContent = hint.hidden ? "Show hint" : "Hide hint";
+  });
+  $("intro-btn").addEventListener("click", () => showIntroCard(LEVELS[levelIndex]));
+  $("sound").addEventListener("click", () => {
+    progress.muted = !progress.muted;
+    saveProgress();
+    updateSoundButton();
+    sfx.toggle(true);
+  });
+  updateSoundButton();
+
+  // Start over: a two-step button, so one click can't wipe progress.
+  const resetBtn = $("reset-progress");
+  let armed = false;
+  resetBtn.addEventListener("click", () => {
+    if (!armed) {
+      armed = true;
+      resetBtn.textContent = "Click again to erase all progress";
+      setTimeout(() => {
+        armed = false;
+        resetBtn.textContent = "Start over";
+      }, 4000);
+      return;
+    }
+    progress = { done: {}, seenIntro: {}, current: LEVELS[0].id, muted: progress.muted };
+    saveProgress();
+    armed = false;
+    resetBtn.textContent = "Start over";
+    openLevel(0);
+  });
+});
 
 // Ctrl+Z (Cmd+Z on a Mac) undoes the last change.
 document.addEventListener("keydown", (e) => {
   if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "z") {
+    if (isModalOpen()) return;
     e.preventDefault();
     undo();
   }
 });
 
-window.addEventListener("DOMContentLoaded", () => {
-  const select = document.getElementById("task-select");
-  TASKS.forEach((task, i) => {
-    const opt = document.createElement("option");
-    opt.value = i;
-    opt.textContent = task.name;
-    select.appendChild(opt);
-  });
-  select.addEventListener("change", () => {
-    stopEvaluation();
-    currentTaskIndex = Number(select.value);
-    renderTask();
-  });
-  document.getElementById("submit").addEventListener("click", submit);
-  document.getElementById("evaluate").addEventListener("click", runEvaluation);
-  document.getElementById("undo").addEventListener("click", undo);
-  document.getElementById("reset").addEventListener("click", resetCircuit);
-  renderTask();
-});
-
 // ---- main.js ----
+// The circuit editor: a p5.js sketch. game.js runs the levels around it and
+// provides the sounds (sfx) and the page UI these functions call.
+
 const buffer = 20;
 const gateScaleFactor = 0.8;
+const trayTop = 620;
+
+// Size of each gate in the tray; placed gates are gateScaleFactor of this.
+const templateSizes = {
+  not: { width: 186, height: 116 },
+  and: { width: 240, height: 134 },
+  or: { width: 250, height: 136 },
+  xor: { width: 266, height: 134 },
+};
 
 const holderElementId = "sketch-holder";
 let canvas;
 
 let gateImages = {};
 
+let level;
 let gates = [];
 let inputOutputs = [];
+let outputPoints = [];
 let connections = [];
+let trayDividers = [];
 
 let selectedGate;
+let selectedGateIsNew = false;
 let mouseOffset = {
   x: 0,
   y: 0,
@@ -909,9 +1929,7 @@ const fakeConnPoint = {
   },
 };
 
-let circuitOutput;
-
-// Inputs being shown by the Evaluate button ({ A, B, C }), or undefined.
+// Inputs being shown by the Step through button ({ A, B, ... }), or undefined.
 let simulationInputs;
 let simulationTimer;
 const simulationStepMs = 1000;
@@ -934,30 +1952,86 @@ function setup() {
     xor: loadImage(GATE_IMAGES.xor),
   };
 
-  gates.push(
-    new Gate("and", { x: 40, y: 640 }, 240, 134, gateImages.and, true),
-    new Gate("not", { x: 340, y: 646 }, 186, 116, gateImages.not, true),
-    new Gate("or", { x: 580, y: 640 }, 250, 136, gateImages.or, true),
-    new Gate("xor", { x: 870, y: 640 }, 266, 134, gateImages.xor, true)
-  );
+  onEditorReady();
+}
 
-  circuitOutput = new InputOutput("in", { x: 1150, y: 300 }, "Q");
+// Sets the board up for a level: its inputs, outputs and gate tray.
+function loadLevel(newLevel) {
+  stopEvaluation();
+  level = newLevel;
+  connections = [];
+  selectedGate = undefined;
+  currentDrawingConnection = undefined;
+  fakeConnPoint.connections = [];
+  undoSnapshot = undefined;
+  setUndoAvailable(false);
 
-  inputOutputs.push(
-    new InputOutput("out", { x: 80, y: 100 }, "A"),
-    new InputOutput("out", { x: 80, y: 300 }, "B"),
-    new InputOutput("out", { x: 80, y: 500 }, "C"),
-    circuitOutput
+  // Inputs on the left and outputs on the right, spread evenly.
+  const spread = (i, n) => (trayTop * (i + 1)) / (n + 1);
+  const inputs = level.inputs.map(
+    (label, i) =>
+      new InputOutput("out", { x: 80, y: spread(i, level.inputs.length) }, label)
   );
+  const outputLabels = Object.keys(level.outputs);
+  outputPoints = outputLabels.map(
+    (label, i) =>
+      new InputOutput(
+        "in",
+        {
+          // Leave room for longer labels such as "Carry".
+          x: 1150 - (label.length - 1) * 14,
+          y: spread(i, outputLabels.length),
+        },
+        label
+      )
+  );
+  inputOutputs = [...inputs, ...outputPoints];
+
+  // Tray: one equal slot per available gate, each gate centred in its slot.
+  const slotWidth = width / Math.max(level.gates.length, 1);
+  trayDividers = [];
+  gates = level.gates.map((type, i) => {
+    const size = templateSizes[type];
+    if (i > 0) trayDividers.push(slotWidth * i);
+    return new Gate(
+      type,
+      {
+        x: slotWidth * i + (slotWidth - size.width) / 2,
+        y: trayTop + (height - trayTop - size.height) / 2,
+      },
+      size.width,
+      size.height,
+      gateImages[type],
+      true
+    );
+  });
 }
 
 function draw() {
-  background(220);
-  stroke(0);
-  line(0, 620, width, 620);
-  line(310, 620, 310, height);
-  line(550, 620, 550, height);
-  line(850, 620, 850, height);
+  background(236, 239, 245);
+
+  // Tray
+  noStroke();
+  const isRemoving = selectedGate && !selectedGateIsNew && isOverTray(selectedGate);
+  fill(isRemoving ? color(250, 215, 215) : color(222, 227, 237));
+  rect(0, trayTop, width, height - trayTop);
+  stroke(180, 188, 204);
+  strokeWeight(2);
+  line(0, trayTop, width, trayTop);
+  trayDividers.forEach((x) => line(x, trayTop + 20, x, height - 20));
+
+  noStroke();
+  fill(110, 118, 140);
+  textAlign(CENTER, CENTER);
+  textSize(18);
+  if (isRemoving) {
+    fill(170, 40, 40);
+    textSize(22);
+    text("Drop here to remove the gate", width / 2, trayTop + 24);
+  } else if (level && level.gates.length === 0) {
+    text("No gates needed for this one: just wires.", width / 2, (trayTop + height) / 2);
+  }
+  textAlign(LEFT, BASELINE);
 
   if (selectedGate) {
     selectedGate.pos = {
@@ -993,11 +2067,11 @@ function draw() {
   const inputs = currentInputs();
   if (!hasLoop) {
     // Re-evaluate every frame so wires stay live as the circuit is edited or
-    // switches are flipped, including wires that don't (yet) lead to Q.
+    // switches are flipped, including wires that don't (yet) lead to an output.
     connections.forEach((connection) => {
       connection.startPoint.evaluate(inputs);
     });
-    circuitOutput.evaluate(inputs);
+    outputPoints.forEach((output) => output.evaluate(inputs));
   }
 
   connections.forEach((connection) => {
@@ -1020,9 +2094,18 @@ function draw() {
     inputOutput.isOverSwitch(mouseX, mouseY)
   );
   cursor(overSwitch ? HAND : ARROW);
+
 }
 
-function mousePressed() {
+function isOverTray(gate) {
+  return gate.pos.y + gate.height / 2 > trayTop;
+}
+
+function mousePressed(event) {
+  // p5 reports presses anywhere on the page; only handle ones on the board.
+  if (event && event.target !== canvas.elt) return;
+  if (isModalOpen()) return;
+
   pendingSnapshot = serializeCircuit();
   let clickedOnSomething = false;
 
@@ -1034,11 +2117,12 @@ function mousePressed() {
       clickedOnSomething = true;
       stopEvaluation();
       inputOutput.value = !inputOutput.value;
+      sfx.toggle(inputOutput.value);
       return;
     }
 
     if (
-      Math.hypot(inputOutput.pos.x - mouseX, inputOutput.pos.y - mouseY) < 10 &&
+      Math.hypot(inputOutput.pos.x - mouseX, inputOutput.pos.y - mouseY) < 12 &&
       inputOutput.type == "out"
     ) {
       clickedOnSomething = true;
@@ -1054,7 +2138,7 @@ function mousePressed() {
       const pos = gateInterface.getPos();
 
       if (
-        Math.hypot(pos.x - mouseX, pos.y - mouseY) < 10 &&
+        Math.hypot(pos.x - mouseX, pos.y - mouseY) < 12 &&
         gateInterface.type == "out" &&
         !gate.isTemplate
       ) {
@@ -1080,6 +2164,10 @@ function mousePressed() {
       };
 
       if (gate.isTemplate) {
+        // Picking from the tray: the new gate is smaller, so keep the same
+        // relative grip on it.
+        mouseOffset.x *= gateScaleFactor;
+        mouseOffset.y *= gateScaleFactor;
         selectedGate = new Gate(
           gate.type,
           { x: mouseX - mouseOffset.x, y: mouseY - mouseOffset.y },
@@ -1087,9 +2175,13 @@ function mousePressed() {
           gate.height * gateScaleFactor,
           gate.image
         );
+        selectedGateIsNew = true;
         gates.push(selectedGate);
+        sfx.pickUp();
       } else {
         selectedGate = gate;
+        selectedGateIsNew = false;
+        sfx.pickUp();
       }
     }
   });
@@ -1097,13 +2189,13 @@ function mousePressed() {
 
 function mouseReleased() {
   if (selectedGate) {
-    if (selectedGate.pos.y > 620 - selectedGate.height) {
-      selectedGate.pos.y = 600 - selectedGate.height;
-      selectedGate.interfaces.forEach((gateInterface) => {
-        gateInterface.connections.forEach((connection) =>
-          connection.updatePosition()
-        );
-      });
+    if (isOverTray(selectedGate)) {
+      // Dropped back in the tray: remove it. A new gate dropped straight back
+      // is just a cancelled pick-up.
+      deleteGate(selectedGate);
+      if (!selectedGateIsNew) sfx.remove();
+    } else {
+      sfx.place();
     }
 
     selectedGate = undefined;
@@ -1116,7 +2208,7 @@ function mouseReleased() {
 
       if (
         Math.hypot(inputOutput.pos.x - mouseX, inputOutput.pos.y - mouseY) <
-          10 &&
+          14 &&
         !inputOutput.connection &&
         inputOutput.type == "in"
       ) {
@@ -1132,7 +2224,7 @@ function mouseReleased() {
         const pos = gateInterface.getPos();
 
         if (
-          Math.hypot(pos.x - mouseX, pos.y - mouseY) < 10 &&
+          Math.hypot(pos.x - mouseX, pos.y - mouseY) < 14 &&
           !gateInterface.connection &&
           gateInterface.type == "in"
         ) {
@@ -1144,7 +2236,9 @@ function mouseReleased() {
 
     currentDrawingConnection.updatePosition();
 
-    if (!isConnected) {
+    if (isConnected) {
+      sfx.connect();
+    } else {
       currentDrawingConnection.detach();
       connections.splice(connections.indexOf(currentDrawingConnection), 1);
     }
@@ -1154,11 +2248,25 @@ function mouseReleased() {
 
   if (pendingSnapshot !== undefined && pendingSnapshot !== serializeCircuit()) {
     setUndoSnapshot(pendingSnapshot);
+    clearResult();
   }
   pendingSnapshot = undefined;
 }
 
+function deleteGate(gate) {
+  gate.interfaces.forEach((gateInterface) => {
+    // Copy the list, as detach() removes from it.
+    [...gateInterface.connections].forEach((connection) => {
+      connection.detach();
+      connections.splice(connections.indexOf(connection), 1);
+    });
+  });
+  gates.splice(gates.indexOf(gate), 1);
+}
+
 function keyPressed() {
+  if (isModalOpen()) return;
+
   if (keyCode === DELETE || keyCode === BACKSPACE) {
     const before = serializeCircuit();
     let haveDeletedElement = false;
@@ -1173,15 +2281,7 @@ function keyPressed() {
         mouseY < gate.pos.y + gate.height &&
         !gate.isTemplate
       ) {
-        gate.interfaces.forEach((gateInterface) => {
-          // Copy the list, as detach() removes from it.
-          [...gateInterface.connections].forEach((connection) => {
-            connection.detach();
-            connections.splice(connections.indexOf(connection), 1);
-          });
-        });
-
-        gates.splice(gates.indexOf(gate), 1);
+        deleteGate(gate);
         haveDeletedElement = true;
       }
     });
@@ -1201,7 +2301,11 @@ function keyPressed() {
       }
     });
 
-    if (haveDeletedElement) setUndoSnapshot(before);
+    if (haveDeletedElement) {
+      setUndoSnapshot(before);
+      clearResult();
+      sfx.remove();
+    }
   }
 }
 
@@ -1211,8 +2315,8 @@ function clamp(val, min, max) {
   return val;
 }
 
-// The values of A, B and C: the Evaluate button's while it is running,
-// otherwise the switches'.
+// The values of the inputs: Step through's while it is running, otherwise the
+// switches'.
 function currentInputs() {
   if (simulationInputs) return simulationInputs;
   const inputs = {};
@@ -1256,39 +2360,33 @@ function circuitHasLoop() {
   return findLoopConnections().size > 0;
 }
 
-function evaluate(inputValues = {}) {
-  return circuitOutput.evaluate(inputValues);
+// The circuit's outputs for the given inputs: { Q: true } or { Sum, Carry }.
+function evaluateOutputs(inputValues) {
+  const result = {};
+  outputPoints.forEach((output) => {
+    result[output.label] = output.evaluate(inputValues);
+  });
+  return result;
 }
 
-// Checks the circuit against the selected task's truth table. In the original
-// project this POSTed the result to the server; here it is reported on the page.
-function submit() {
+// Runs every row of the truth table and hands the results to the game, which
+// animates them and celebrates a win.
+function checkCircuit() {
   stopEvaluation();
   if (circuitHasLoop()) {
     showLoopError();
     return;
   }
-  const task = getCurrentTask();
-  let isCorrect = true;
-  const rows = [];
-
-  for (let i = 0; i < 1 << 3; i++) {
-    const inputs = [!!(i & (1 << 2)), !!(i & (1 << 1)), !!(i & 1)];
-
-    const Q = evaluate({ A: inputs[0], B: inputs[1], C: inputs[2] });
-    const dQ = task.data[inputs[0]][inputs[1]][inputs[2]];
-
-    if (Q != dQ) isCorrect = false;
-    rows.push({ A: inputs[0], B: inputs[1], C: inputs[2], Q, dQ });
-  }
-
-  showResult(isCorrect, rows);
+  const rows = truthTable(level).map((row) => ({
+    ...row,
+    actual: evaluateOutputs(row.inputs),
+  }));
+  showCheck(rows);
 }
 
 // Steps through each input combination in turn, colouring wires carrying a 1
-// red and showing the circuit's output in the truth table. When it finishes it
-// shows the full result, as Submit does. Pressing the button again while it is
-// running stops it without a result.
+// red and showing the circuit's output in the truth table, then checks the
+// circuit. Pressing the button again while it is running stops it.
 function runEvaluation() {
   if (simulationTimer !== undefined) {
     stopEvaluation();
@@ -1301,12 +2399,12 @@ function runEvaluation() {
     return;
   }
   setEvaluating(true);
+  const rows = truthTable(level);
   let i = 0;
 
   const step = () => {
-    if (i >= 1 << 3) {
-      // Finished every combination: show the full result, as Submit does.
-      submit();
+    if (i >= rows.length) {
+      checkCircuit();
       return;
     }
     // The circuit can be edited mid-run, so check for a loop at every step.
@@ -1315,9 +2413,8 @@ function runEvaluation() {
       showLoopError();
       return;
     }
-    const inputs = [!!(i & (1 << 2)), !!(i & (1 << 1)), !!(i & 1)];
-    simulationInputs = { A: inputs[0], B: inputs[1], C: inputs[2] };
-    showEvaluationStep(i, evaluate(simulationInputs));
+    simulationInputs = rows[i].inputs;
+    showStep(i, evaluateOutputs(simulationInputs));
     i++;
     simulationTimer = setTimeout(step, simulationStepMs);
   };
@@ -1331,7 +2428,7 @@ function stopEvaluation() {
   setEvaluating(false);
 }
 
-// Removes all placed gates and wires (keeps the template tray and A/B/C/Q).
+// Removes all placed gates and wires (keeps the tray and the inputs/outputs).
 function resetCircuit() {
   stopEvaluation();
   const before = serializeCircuit();
@@ -1340,7 +2437,10 @@ function resetCircuit() {
   inputOutputs.forEach((inputOutput) => (inputOutput.connections = []));
   selectedGate = undefined;
   currentDrawingConnection = undefined;
-  if (before !== serializeCircuit()) setUndoSnapshot(before);
+  if (before !== serializeCircuit()) {
+    setUndoSnapshot(before);
+    sfx.remove();
+  }
   clearResult();
 }
 
@@ -1407,6 +2507,7 @@ function undo() {
   undoSnapshot = undefined;
   setUndoAvailable(false);
   clearResult();
+  sfx.undo();
 }
 
 window.setup = setup;
@@ -1414,11 +2515,6 @@ window.draw = draw;
 window.mousePressed = mousePressed;
 window.mouseReleased = mouseReleased;
 window.keyPressed = keyPressed;
-window.submit = submit;
-window.resetCircuit = resetCircuit;
-window.runEvaluation = runEvaluation;
-window.stopEvaluation = stopEvaluation;
-window.undo = undo;
     </script>
   </body>
 </html>

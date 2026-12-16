@@ -2,19 +2,35 @@ import Gate from "./Gate.js";
 import InputOutput from "./InputOutput.js";
 import Connection from "./Connection.js";
 
+// The circuit editor: a p5.js sketch. game.js runs the levels around it and
+// provides the sounds (sfx) and the page UI these functions call.
+
 const buffer = 20;
 const gateScaleFactor = 0.8;
+const trayTop = 620;
+
+// Size of each gate in the tray; placed gates are gateScaleFactor of this.
+const templateSizes = {
+  not: { width: 186, height: 116 },
+  and: { width: 240, height: 134 },
+  or: { width: 250, height: 136 },
+  xor: { width: 266, height: 134 },
+};
 
 const holderElementId = "sketch-holder";
 let canvas;
 
 let gateImages = {};
 
+let level;
 let gates = [];
 let inputOutputs = [];
+let outputPoints = [];
 let connections = [];
+let trayDividers = [];
 
 let selectedGate;
+let selectedGateIsNew = false;
 let mouseOffset = {
   x: 0,
   y: 0,
@@ -31,9 +47,7 @@ const fakeConnPoint = {
   },
 };
 
-let circuitOutput;
-
-// Inputs being shown by the Evaluate button ({ A, B, C }), or undefined.
+// Inputs being shown by the Step through button ({ A, B, ... }), or undefined.
 let simulationInputs;
 let simulationTimer;
 const simulationStepMs = 1000;
@@ -56,30 +70,86 @@ function setup() {
     xor: loadImage(GATE_IMAGES.xor),
   };
 
-  gates.push(
-    new Gate("and", { x: 40, y: 640 }, 240, 134, gateImages.and, true),
-    new Gate("not", { x: 340, y: 646 }, 186, 116, gateImages.not, true),
-    new Gate("or", { x: 580, y: 640 }, 250, 136, gateImages.or, true),
-    new Gate("xor", { x: 870, y: 640 }, 266, 134, gateImages.xor, true)
-  );
+  onEditorReady();
+}
 
-  circuitOutput = new InputOutput("in", { x: 1150, y: 300 }, "Q");
+// Sets the board up for a level: its inputs, outputs and gate tray.
+function loadLevel(newLevel) {
+  stopEvaluation();
+  level = newLevel;
+  connections = [];
+  selectedGate = undefined;
+  currentDrawingConnection = undefined;
+  fakeConnPoint.connections = [];
+  undoSnapshot = undefined;
+  setUndoAvailable(false);
 
-  inputOutputs.push(
-    new InputOutput("out", { x: 80, y: 100 }, "A"),
-    new InputOutput("out", { x: 80, y: 300 }, "B"),
-    new InputOutput("out", { x: 80, y: 500 }, "C"),
-    circuitOutput
+  // Inputs on the left and outputs on the right, spread evenly.
+  const spread = (i, n) => (trayTop * (i + 1)) / (n + 1);
+  const inputs = level.inputs.map(
+    (label, i) =>
+      new InputOutput("out", { x: 80, y: spread(i, level.inputs.length) }, label)
   );
+  const outputLabels = Object.keys(level.outputs);
+  outputPoints = outputLabels.map(
+    (label, i) =>
+      new InputOutput(
+        "in",
+        {
+          // Leave room for longer labels such as "Carry".
+          x: 1150 - (label.length - 1) * 14,
+          y: spread(i, outputLabels.length),
+        },
+        label
+      )
+  );
+  inputOutputs = [...inputs, ...outputPoints];
+
+  // Tray: one equal slot per available gate, each gate centred in its slot.
+  const slotWidth = width / Math.max(level.gates.length, 1);
+  trayDividers = [];
+  gates = level.gates.map((type, i) => {
+    const size = templateSizes[type];
+    if (i > 0) trayDividers.push(slotWidth * i);
+    return new Gate(
+      type,
+      {
+        x: slotWidth * i + (slotWidth - size.width) / 2,
+        y: trayTop + (height - trayTop - size.height) / 2,
+      },
+      size.width,
+      size.height,
+      gateImages[type],
+      true
+    );
+  });
 }
 
 function draw() {
-  background(220);
-  stroke(0);
-  line(0, 620, width, 620);
-  line(310, 620, 310, height);
-  line(550, 620, 550, height);
-  line(850, 620, 850, height);
+  background(236, 239, 245);
+
+  // Tray
+  noStroke();
+  const isRemoving = selectedGate && !selectedGateIsNew && isOverTray(selectedGate);
+  fill(isRemoving ? color(250, 215, 215) : color(222, 227, 237));
+  rect(0, trayTop, width, height - trayTop);
+  stroke(180, 188, 204);
+  strokeWeight(2);
+  line(0, trayTop, width, trayTop);
+  trayDividers.forEach((x) => line(x, trayTop + 20, x, height - 20));
+
+  noStroke();
+  fill(110, 118, 140);
+  textAlign(CENTER, CENTER);
+  textSize(18);
+  if (isRemoving) {
+    fill(170, 40, 40);
+    textSize(22);
+    text("Drop here to remove the gate", width / 2, trayTop + 24);
+  } else if (level && level.gates.length === 0) {
+    text("No gates needed for this one: just wires.", width / 2, (trayTop + height) / 2);
+  }
+  textAlign(LEFT, BASELINE);
 
   if (selectedGate) {
     selectedGate.pos = {
@@ -115,11 +185,11 @@ function draw() {
   const inputs = currentInputs();
   if (!hasLoop) {
     // Re-evaluate every frame so wires stay live as the circuit is edited or
-    // switches are flipped, including wires that don't (yet) lead to Q.
+    // switches are flipped, including wires that don't (yet) lead to an output.
     connections.forEach((connection) => {
       connection.startPoint.evaluate(inputs);
     });
-    circuitOutput.evaluate(inputs);
+    outputPoints.forEach((output) => output.evaluate(inputs));
   }
 
   connections.forEach((connection) => {
@@ -142,9 +212,18 @@ function draw() {
     inputOutput.isOverSwitch(mouseX, mouseY)
   );
   cursor(overSwitch ? HAND : ARROW);
+
 }
 
-function mousePressed() {
+function isOverTray(gate) {
+  return gate.pos.y + gate.height / 2 > trayTop;
+}
+
+function mousePressed(event) {
+  // p5 reports presses anywhere on the page; only handle ones on the board.
+  if (event && event.target !== canvas.elt) return;
+  if (isModalOpen()) return;
+
   pendingSnapshot = serializeCircuit();
   let clickedOnSomething = false;
 
@@ -156,11 +235,12 @@ function mousePressed() {
       clickedOnSomething = true;
       stopEvaluation();
       inputOutput.value = !inputOutput.value;
+      sfx.toggle(inputOutput.value);
       return;
     }
 
     if (
-      Math.hypot(inputOutput.pos.x - mouseX, inputOutput.pos.y - mouseY) < 10 &&
+      Math.hypot(inputOutput.pos.x - mouseX, inputOutput.pos.y - mouseY) < 12 &&
       inputOutput.type == "out"
     ) {
       clickedOnSomething = true;
@@ -176,7 +256,7 @@ function mousePressed() {
       const pos = gateInterface.getPos();
 
       if (
-        Math.hypot(pos.x - mouseX, pos.y - mouseY) < 10 &&
+        Math.hypot(pos.x - mouseX, pos.y - mouseY) < 12 &&
         gateInterface.type == "out" &&
         !gate.isTemplate
       ) {
@@ -202,6 +282,10 @@ function mousePressed() {
       };
 
       if (gate.isTemplate) {
+        // Picking from the tray: the new gate is smaller, so keep the same
+        // relative grip on it.
+        mouseOffset.x *= gateScaleFactor;
+        mouseOffset.y *= gateScaleFactor;
         selectedGate = new Gate(
           gate.type,
           { x: mouseX - mouseOffset.x, y: mouseY - mouseOffset.y },
@@ -209,9 +293,13 @@ function mousePressed() {
           gate.height * gateScaleFactor,
           gate.image
         );
+        selectedGateIsNew = true;
         gates.push(selectedGate);
+        sfx.pickUp();
       } else {
         selectedGate = gate;
+        selectedGateIsNew = false;
+        sfx.pickUp();
       }
     }
   });
@@ -219,13 +307,13 @@ function mousePressed() {
 
 function mouseReleased() {
   if (selectedGate) {
-    if (selectedGate.pos.y > 620 - selectedGate.height) {
-      selectedGate.pos.y = 600 - selectedGate.height;
-      selectedGate.interfaces.forEach((gateInterface) => {
-        gateInterface.connections.forEach((connection) =>
-          connection.updatePosition()
-        );
-      });
+    if (isOverTray(selectedGate)) {
+      // Dropped back in the tray: remove it. A new gate dropped straight back
+      // is just a cancelled pick-up.
+      deleteGate(selectedGate);
+      if (!selectedGateIsNew) sfx.remove();
+    } else {
+      sfx.place();
     }
 
     selectedGate = undefined;
@@ -238,7 +326,7 @@ function mouseReleased() {
 
       if (
         Math.hypot(inputOutput.pos.x - mouseX, inputOutput.pos.y - mouseY) <
-          10 &&
+          14 &&
         !inputOutput.connection &&
         inputOutput.type == "in"
       ) {
@@ -254,7 +342,7 @@ function mouseReleased() {
         const pos = gateInterface.getPos();
 
         if (
-          Math.hypot(pos.x - mouseX, pos.y - mouseY) < 10 &&
+          Math.hypot(pos.x - mouseX, pos.y - mouseY) < 14 &&
           !gateInterface.connection &&
           gateInterface.type == "in"
         ) {
@@ -266,7 +354,9 @@ function mouseReleased() {
 
     currentDrawingConnection.updatePosition();
 
-    if (!isConnected) {
+    if (isConnected) {
+      sfx.connect();
+    } else {
       currentDrawingConnection.detach();
       connections.splice(connections.indexOf(currentDrawingConnection), 1);
     }
@@ -276,11 +366,25 @@ function mouseReleased() {
 
   if (pendingSnapshot !== undefined && pendingSnapshot !== serializeCircuit()) {
     setUndoSnapshot(pendingSnapshot);
+    clearResult();
   }
   pendingSnapshot = undefined;
 }
 
+function deleteGate(gate) {
+  gate.interfaces.forEach((gateInterface) => {
+    // Copy the list, as detach() removes from it.
+    [...gateInterface.connections].forEach((connection) => {
+      connection.detach();
+      connections.splice(connections.indexOf(connection), 1);
+    });
+  });
+  gates.splice(gates.indexOf(gate), 1);
+}
+
 function keyPressed() {
+  if (isModalOpen()) return;
+
   if (keyCode === DELETE || keyCode === BACKSPACE) {
     const before = serializeCircuit();
     let haveDeletedElement = false;
@@ -295,15 +399,7 @@ function keyPressed() {
         mouseY < gate.pos.y + gate.height &&
         !gate.isTemplate
       ) {
-        gate.interfaces.forEach((gateInterface) => {
-          // Copy the list, as detach() removes from it.
-          [...gateInterface.connections].forEach((connection) => {
-            connection.detach();
-            connections.splice(connections.indexOf(connection), 1);
-          });
-        });
-
-        gates.splice(gates.indexOf(gate), 1);
+        deleteGate(gate);
         haveDeletedElement = true;
       }
     });
@@ -323,7 +419,11 @@ function keyPressed() {
       }
     });
 
-    if (haveDeletedElement) setUndoSnapshot(before);
+    if (haveDeletedElement) {
+      setUndoSnapshot(before);
+      clearResult();
+      sfx.remove();
+    }
   }
 }
 
@@ -333,8 +433,8 @@ function clamp(val, min, max) {
   return val;
 }
 
-// The values of A, B and C: the Evaluate button's while it is running,
-// otherwise the switches'.
+// The values of the inputs: Step through's while it is running, otherwise the
+// switches'.
 function currentInputs() {
   if (simulationInputs) return simulationInputs;
   const inputs = {};
@@ -378,39 +478,33 @@ function circuitHasLoop() {
   return findLoopConnections().size > 0;
 }
 
-function evaluate(inputValues = {}) {
-  return circuitOutput.evaluate(inputValues);
+// The circuit's outputs for the given inputs: { Q: true } or { Sum, Carry }.
+function evaluateOutputs(inputValues) {
+  const result = {};
+  outputPoints.forEach((output) => {
+    result[output.label] = output.evaluate(inputValues);
+  });
+  return result;
 }
 
-// Checks the circuit against the selected task's truth table. In the original
-// project this POSTed the result to the server; here it is reported on the page.
-function submit() {
+// Runs every row of the truth table and hands the results to the game, which
+// animates them and celebrates a win.
+function checkCircuit() {
   stopEvaluation();
   if (circuitHasLoop()) {
     showLoopError();
     return;
   }
-  const task = getCurrentTask();
-  let isCorrect = true;
-  const rows = [];
-
-  for (let i = 0; i < 1 << 3; i++) {
-    const inputs = [!!(i & (1 << 2)), !!(i & (1 << 1)), !!(i & 1)];
-
-    const Q = evaluate({ A: inputs[0], B: inputs[1], C: inputs[2] });
-    const dQ = task.data[inputs[0]][inputs[1]][inputs[2]];
-
-    if (Q != dQ) isCorrect = false;
-    rows.push({ A: inputs[0], B: inputs[1], C: inputs[2], Q, dQ });
-  }
-
-  showResult(isCorrect, rows);
+  const rows = truthTable(level).map((row) => ({
+    ...row,
+    actual: evaluateOutputs(row.inputs),
+  }));
+  showCheck(rows);
 }
 
 // Steps through each input combination in turn, colouring wires carrying a 1
-// red and showing the circuit's output in the truth table. When it finishes it
-// shows the full result, as Submit does. Pressing the button again while it is
-// running stops it without a result.
+// red and showing the circuit's output in the truth table, then checks the
+// circuit. Pressing the button again while it is running stops it.
 function runEvaluation() {
   if (simulationTimer !== undefined) {
     stopEvaluation();
@@ -423,12 +517,12 @@ function runEvaluation() {
     return;
   }
   setEvaluating(true);
+  const rows = truthTable(level);
   let i = 0;
 
   const step = () => {
-    if (i >= 1 << 3) {
-      // Finished every combination: show the full result, as Submit does.
-      submit();
+    if (i >= rows.length) {
+      checkCircuit();
       return;
     }
     // The circuit can be edited mid-run, so check for a loop at every step.
@@ -437,9 +531,8 @@ function runEvaluation() {
       showLoopError();
       return;
     }
-    const inputs = [!!(i & (1 << 2)), !!(i & (1 << 1)), !!(i & 1)];
-    simulationInputs = { A: inputs[0], B: inputs[1], C: inputs[2] };
-    showEvaluationStep(i, evaluate(simulationInputs));
+    simulationInputs = rows[i].inputs;
+    showStep(i, evaluateOutputs(simulationInputs));
     i++;
     simulationTimer = setTimeout(step, simulationStepMs);
   };
@@ -453,7 +546,7 @@ function stopEvaluation() {
   setEvaluating(false);
 }
 
-// Removes all placed gates and wires (keeps the template tray and A/B/C/Q).
+// Removes all placed gates and wires (keeps the tray and the inputs/outputs).
 function resetCircuit() {
   stopEvaluation();
   const before = serializeCircuit();
@@ -462,7 +555,10 @@ function resetCircuit() {
   inputOutputs.forEach((inputOutput) => (inputOutput.connections = []));
   selectedGate = undefined;
   currentDrawingConnection = undefined;
-  if (before !== serializeCircuit()) setUndoSnapshot(before);
+  if (before !== serializeCircuit()) {
+    setUndoSnapshot(before);
+    sfx.remove();
+  }
   clearResult();
 }
 
@@ -529,6 +625,7 @@ function undo() {
   undoSnapshot = undefined;
   setUndoAvailable(false);
   clearResult();
+  sfx.undo();
 }
 
 window.setup = setup;
@@ -536,8 +633,3 @@ window.draw = draw;
 window.mousePressed = mousePressed;
 window.mouseReleased = mouseReleased;
 window.keyPressed = keyPressed;
-window.submit = submit;
-window.resetCircuit = resetCircuit;
-window.runEvaluation = runEvaluation;
-window.stopEvaluation = stopEvaluation;
-window.undo = undo;

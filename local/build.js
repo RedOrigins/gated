@@ -15,8 +15,8 @@ const moduleOrder = [
   "InputOutput.js",
   "Gate.js",
   "Connection.js",
-  "tasks.js",
-  "ui.js",
+  "levels.js",
+  "game.js",
   "main.js",
 ];
 const stripModule = (code) =>
