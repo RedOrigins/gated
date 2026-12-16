@@ -302,11 +302,9 @@ function mousePressed(event) {
         );
         selectedGateIsNew = true;
         gates.push(selectedGate);
-        sfx.pickUp();
       } else {
         selectedGate = gate;
         selectedGateIsNew = false;
-        sfx.pickUp();
       }
     }
   });
@@ -319,8 +317,6 @@ function mouseReleased() {
       // is just a cancelled pick-up.
       deleteGate(selectedGate);
       if (!selectedGateIsNew) sfx.remove();
-    } else {
-      sfx.place();
     }
 
     selectedGate = undefined;
@@ -361,9 +357,7 @@ function mouseReleased() {
 
     currentDrawingConnection.updatePosition();
 
-    if (isConnected) {
-      sfx.connect();
-    } else {
+    if (!isConnected) {
       currentDrawingConnection.detach();
       connections.splice(connections.indexOf(currentDrawingConnection), 1);
     }

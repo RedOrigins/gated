@@ -1441,12 +1441,6 @@ function tone(freq, opts = {}) {
 const rowNotes = [523.3, 587.3, 659.3, 784, 880, 1046.5, 1174.7, 1318.5];
 
 const sfx = {
-  pickUp: () => tone(520, { dur: 0.06, type: "triangle", vol: 0.1 }),
-  place: () => tone(330, { dur: 0.1, type: "triangle", vol: 0.16, slideTo: 250 }),
-  connect: () => {
-    tone(660, { dur: 0.08, vol: 0.13 });
-    tone(990, { start: 0.05, dur: 0.12, vol: 0.1 });
-  },
   remove: () =>
     tone(320, { dur: 0.16, type: "sawtooth", vol: 0.05, slideTo: 110 }),
   toggle: (on) => tone(on ? 880 : 440, { dur: 0.07, type: "square", vol: 0.05 }),
@@ -2314,11 +2308,9 @@ function mousePressed(event) {
         );
         selectedGateIsNew = true;
         gates.push(selectedGate);
-        sfx.pickUp();
       } else {
         selectedGate = gate;
         selectedGateIsNew = false;
-        sfx.pickUp();
       }
     }
   });
@@ -2331,8 +2323,6 @@ function mouseReleased() {
       // is just a cancelled pick-up.
       deleteGate(selectedGate);
       if (!selectedGateIsNew) sfx.remove();
-    } else {
-      sfx.place();
     }
 
     selectedGate = undefined;
@@ -2373,9 +2363,7 @@ function mouseReleased() {
 
     currentDrawingConnection.updatePosition();
 
-    if (isConnected) {
-      sfx.connect();
-    } else {
+    if (!isConnected) {
       currentDrawingConnection.detach();
       connections.splice(connections.indexOf(currentDrawingConnection), 1);
     }
